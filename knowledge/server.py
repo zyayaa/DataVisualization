@@ -9,6 +9,7 @@ import urllib.request
 
 import psycopg
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 import ingest
@@ -61,7 +62,7 @@ def embed_query(query: str) -> str:
         if len(vector) != EMBEDDING_DIM:
             raise ValueError("wrong vector length")
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
-        raise RuntimeError(f"The embedding service is unavailable ({type(e).__name__}); try again later") from None
+        raise ToolError(f"The embedding service is unavailable ({type(e).__name__}); try again later") from None
     return "[" + ",".join(repr(float(v)) for v in vector) + "]"
 
 
@@ -96,9 +97,9 @@ def main() -> None:
     def search(query: str, limit: int = 5) -> list[dict]:
         """Closest PDF chunks to a phrase, closest first: file name, 1-based page, text and cosine distance."""
         if not query.strip():
-            raise ValueError("query must not be empty")
+            raise ToolError("query must not be empty")
         if not 1 <= limit <= 20:
-            raise ValueError("limit must be between 1 and 20")
+            raise ToolError("limit must be between 1 and 20")
         vector = embed_query(query)
         with connect() as conn:
             rows = conn.execute(

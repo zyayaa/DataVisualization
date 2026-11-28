@@ -51,12 +51,10 @@ def store(conn, name: str, digest: str, pages: int, chunks, vectors) -> None:
         doc_id = conn.execute(
             "INSERT INTO documents (file_name, sha256, pages) VALUES (%s, %s, %s) RETURNING id", (name, digest, pages)
         ).fetchone()[0]
-        ordinals: dict[int, int] = {}
-        for (page, text), vector in zip(chunks, vectors):
-            ordinals[page] = ordinals.get(page, 0) + 1
+        for ordinal, ((page, text), vector) in enumerate(zip(chunks, vectors), start=1):
             conn.execute(
                 "INSERT INTO chunks (document_id, page, ordinal, text, embedding) VALUES (%s, %s, %s, %s, %s::vector)",
-                (doc_id, page, ordinals[page], text, vector),
+                (doc_id, page, ordinal, text, vector),
             )
 
 
@@ -66,6 +64,13 @@ def file_digest(path: Path) -> str:
         while block := f.read(1 << 20):
             h.update(block)
     return h.hexdigest()
+
+
+def skip(conn, name: str, digest: str, skipped: set, reason: str) -> None:
+    """A skipped PDF is never listed: drop what an earlier version of it stored."""
+    conn.execute("DELETE FROM documents WHERE file_name = %s", (name,))
+    skipped.add((name, digest))
+    log(f"skipped {name}: {reason}")
 
 
 def ingest_one(conn, name: str, digest: str, skipped: set) -> None:
@@ -81,13 +86,11 @@ def ingest_one(conn, name: str, digest: str, skipped: set) -> None:
             raise ValueError("encrypted")
         pages = [page.extract_text() or "" for page in reader.pages]
     except Exception as e:  # pypdf raises many types on corrupt input
-        skipped.add((name, digest))
-        log(f"skipped {name}: unreadable ({type(e).__name__})")
+        skip(conn, name, digest, skipped, f"unreadable ({type(e).__name__})")
         return
     chunks = chunk_pages(pages)
     if not chunks:
-        skipped.add((name, digest))
-        log(f"skipped {name}: no text")
+        skip(conn, name, digest, skipped, "no text")
         return
     try:
         vectors = [embed(text) for _, text in chunks]

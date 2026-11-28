@@ -1,7 +1,7 @@
 ---
 id: 0008
 title: PDF vectors in a separate pgvector service
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

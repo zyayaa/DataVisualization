@@ -16,9 +16,11 @@ This document describes the repository as it is on `main` after pull request #14
 | Tools | `src/tools/` (`filesystem.py`, `shell.py`, `sandbox.py`) | Implemented |
 | Data workspace | `workspace/` | One dataset; read and written by the agent through the sandbox |
 | Project metadata | `pyproject.toml`, `uv.lock` | Implemented |
-| Compose stack | `compose.yaml` | Implemented: services `litellm`, `db`, `sandbox` |
+| Compose stack | `compose.yaml` | Implemented: services `sandbox`, `litellm`, `db`, `vectordb`, `knowledge` |
 | Sandbox image | `sandbox/Dockerfile` | Implemented |
-| LiteLLM proxy config | `litellm/config.yaml` | Implemented: one alias, `haiku` |
+| LiteLLM proxy config | `litellm/config.yaml` | Implemented: aliases `haiku` and `nomic-embed-text` |
+| Knowledge service | `knowledge/` | Compose service `knowledge`: polls `knowledge/pdfs/`, embeds PDFs into `vectordb`, serves MCP on `127.0.0.1:8765` |
+| Watched PDF folder | `knowledge/pdfs/` | Bind-mounted read-only; PDFs are git-ignored |
 | Example env file | `env.example` | Implemented (names and placeholders, no secrets) |
 | Tests | `tests/`, `tests/stack/` | Implemented |
 | Workflow tooling | `.sdlc.json`, `.claude/settings.json`, `.github/ISSUE_TEMPLATE/sdlc-inbox.yml`, `docs/epics/` | Development process only, not part of the runtime |
@@ -50,11 +52,23 @@ This document describes the repository as it is on `main` after pull request #14
 
 ### Compose stack
 
-`docker compose up -d` from the repository root starts three containers under the fixed project name `data-visualization-agent`.
+`docker compose up -d` from the repository root starts five containers under the fixed project name `data-visualization-agent`.
 
 - `litellm`: the LiteLLM proxy, pinned to `ghcr.io/berriai/litellm:v1.108.18`. It listens on `127.0.0.1:4000` only, serving an OpenAI-compatible API, the admin UI at `/ui` and an unauthenticated readiness check at `/health/readiness`. It serves one alias, `haiku`, mapped to `anthropic/claude-haiku-5-5` and authenticated with `ANTHROPIC_API_KEY` (ADR 0017).
 - `db`: Postgres (`postgres:16`) for LiteLLM's own records, with no published port. Its data is in the named volume `litellm_pgdata`. `litellm` starts only once `db` reports healthy (ADR 0004).
 - `sandbox`: built from `sandbox/Dockerfile` (`python:3.15-slim`, pandas, seaborn, matplotlib, scipy, pyarrow, tabulate, non-root `sandboxuser`, `MPLBACKEND=Agg`). It idles on `tail -f /dev/null`, with Docker's init process as PID 1. It has no network (`network_mode: none`), no secrets and one mount: `workspace/` at `/workspace`, read-write (ADR 0001). It has no fixed container name; it is found by its Compose labels (ADR 0019). Its main process runs as `sandboxuser` (ADR 0006); the agent's commands are exec'd as `root`.
+- `vectordb`: Postgres with pgvector (`pgvector/pgvector:0.8.7-pg16`) for the PDF chunks, with no published port. Its data is in the named volume `knowledge_pgdata`, separate from `litellm_pgdata` (ADR 0008).
+- `knowledge`: built from `knowledge/Dockerfile` (Python 3.15-slim, its own `uv` project in `knowledge/`, ADR 0014). It runs as one process (ADR 0009).
+  - **Ingestion thread:** it polls `/pdfs`, the read-only bind mount of `knowledge/pdfs/`, every five seconds and reconciles it with the database.
+    - A file is read only once two scans agree on its size and time. Its SHA-256 is cached in memory, so an unchanged file is hashed once per start.
+    - New or changed PDFs are extracted with pypdf and cut into page-bound chunks of at most 1,500 characters (`knowledge/core.py`). Each chunk is embedded through the proxy, logging `embedding <file>: chunk i/n`, and the document is written in one transaction.
+    - Deleted PDFs lose their rows and chunks. PDFs with no text, or that cannot be read, are skipped and any earlier version of them is removed. The skip is remembered in memory, once per name and hash, so it is logged once more after a restart.
+    - Failures are logged and retried at the next scan (ADR 0010, 0012, 0016).
+  - **MCP server:** the main thread serves MCP over Streamable HTTP at `http://127.0.0.1:8765/mcp`, with no authentication. It has two tools: `search` (query, limit 1–20; bad arguments and an embedding outage are tool errors) and `list`.
+  - **Host and Origin checks:** it refuses requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]`. When an `Origin` is sent, it must be `http://` on one of those hosts (ADR 0015).
+  - **Startup:** it starts once `vectordb` is healthy and creates its schema itself (ADR 0013).
+  - **Embeddings URL:** it calls the proxy at the URL in `KNOWLEDGE_EMBEDDINGS_URL`, which `compose.yaml` sets to `http://litellm:4000/v1/embeddings`, also the default in the code.
+- The proxy serves the embedding alias `nomic-embed-text`, routed to the user's Ollama at `http://host.docker.internal:11435` (ADR 0011). Ollama runs on the host, outside the stack; the stack never pulls the model.
 
 The agent (`src/main.py`) is not a container. It runs on the host.
 
@@ -64,7 +78,13 @@ The agent (`src/main.py`) is not a container. It runs on the host.
 - The host caller never sends an Anthropic credential. Only `litellm` holds `ANTHROPIC_API_KEY` and talks to Anthropic. The proxy forwards no client headers.
 - The host controls `sandbox` through the Docker Engine API (`exec`, `put_archive`), finding it by the Compose labels `com.docker.compose.project=data-visualization-agent` and `com.docker.compose.service=sandbox`.
 - `sandbox` may call nothing: not the internet, not the proxy, not the database, not the host. Data enters and leaves it only through `workspace/`.
-- Only `litellm` talks to `db`.
+- Only `litellm` talks to Anthropic, to `db` and to the user's Ollama on the host (`host.docker.internal:11435`).
+- `knowledge` calls `litellm` at `http://litellm:4000` with the master key, for embeddings only. It is the only client of `vectordb`.
+- The host may call the MCP server at `http://127.0.0.1:8765/mcp`. The server is not reachable from the LAN and has no authentication.
+  - It accepts only a loopback `Host` header and, when an `Origin` is sent, only a loopback `Origin`.
+  - So it refuses DNS-rebinding pages, pages from other sites and other containers on the Compose network, which reach it as `knowledge:8765`.
+  - `sandbox` has no network, so it cannot connect at all.
+- `sandbox` cannot reach `vectordb` or `knowledge`.
 - The chart PNGs in `workspace/` are sent to Anthropic, through the proxy, by the reviewer.
 - No container mounts the repository root, `.env` or the Docker socket.
 
@@ -73,6 +93,10 @@ The agent (`src/main.py`) is not a container. It runs on the host.
 - `AgentState`: the LangGraph message list plus `approved` and `attempts`. It lives in memory for one run; nothing is persisted.
 - Files in `workspace/`: the dataset, and the scripts and PNGs the agent writes. They stay after a run.
 - The stack's Postgres database belongs to LiteLLM, which creates and migrates its schema; no code in this repository reads or writes it.
+- `vectordb` holds the database `knowledge`, owned by the knowledge service. The service creates it with idempotent statements at every start.
+  - `documents`: one row per embedded PDF, with `file_name` (unique), `sha256`, `pages` and `embedded_at`.
+  - `chunks`: `document_id` (deleted with its document), a 1-based `page`, an `ordinal` that is the position within the document, the `text` without its prefix, and `embedding vector(768)` under an HNSW cosine index.
+  - The vector size is fixed by `nomic-embed-text` (768). Changing the model means a new decision and re-embedding.
 
 ## Dependencies
 
@@ -92,11 +116,19 @@ Locked versions are in `uv.lock`. Development: `types-docker`. `pytest` is not d
 
 The stack needs Docker Engine with Compose v2 and the images set in `compose.yaml`.
 
+The stack also needs:
+- the pgvector image (`pgvector/pgvector:0.8.7-pg16`);
+- the user's Ollama on port 11435, with `nomic-embed-text` pulled;
+- Docker Desktop on macOS, for `host.docker.internal`. On Linux it needs a `host-gateway` mapping, which is not set up.
+
+The knowledge service's Python dependencies (`mcp`, `pypdf`, `psycopg`) are declared in `knowledge/pyproject.toml` and locked in `knowledge/uv.lock`, not in the root project.
+
 ## Configuration and secrets
 
 - `.env` at the repository root is read by Docker Compose (variable substitution) and by `load_dotenv()` in `src/main.py`. It is git-ignored (ADR 0005).
-- `env.example` lists the names: `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `UI_USERNAME`, `UI_PASSWORD`, `POSTGRES_PASSWORD`, `ANTHROPIC_API_KEY`. It is not named `.env.example` because the project's permission rules deny reading `.env.*`.
+- `env.example` lists the names: `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `UI_USERNAME`, `UI_PASSWORD`, `POSTGRES_PASSWORD`, `ANTHROPIC_API_KEY`, `KNOWLEDGE_DB_PASSWORD`. It is not named `.env.example` because the project's permission rules deny reading `.env.*`.
 - Each container receives only the variables `compose.yaml` gives it by name; Compose refuses to start if any is unset. `sandbox` receives none.
+- `knowledge` receives `LITELLM_MASTER_KEY` and `KNOWLEDGE_DB_PASSWORD`, plus the plain setting `KNOWLEDGE_EMBEDDINGS_URL`, which is not a secret and not in `.env`. `vectordb` receives `KNOWLEDGE_DB_PASSWORD`.
 - `LITELLM_SALT_KEY` is set once. LiteLLM cannot rotate it in place.
 - The host code reads only `LITELLM_MASTER_KEY`.
 
@@ -118,6 +150,15 @@ In `docs/adr/`:
 - 0005: One root .env, an example named env.example, secrets mapped by name
 - 0006: The sandbox runs as the image's user, with no user remapping
 - 0007: The capability gate is a live probe with a direct control request, run before the build (superseded by 0017)
+- 0008: PDF vectors in a separate pgvector service
+- 0009: One knowledge service runs ingestion and MCP
+- 0010: Poll the folder and reconcile with the database
+- 0011: Embed via a LiteLLM alias with the master key
+- 0012: Page-bound chunks of at most 1,500 characters
+- 0013: Store 768-dimension vectors under an HNSW index
+- 0014: knowledge is its own uv project and image
+- 0015: Serve MCP on host loopback with a Host check
+- 0016: Extract PDF text with pypdf
 - 0017: The proxy calls Anthropic with a pay-as-you-go API key
 - 0018: The sandbox has the fixed container name sandbox (superseded by 0019)
 - 0019: The sandbox is found by its Compose labels again

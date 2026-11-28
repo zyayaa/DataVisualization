@@ -1,7 +1,7 @@
 ---
 id: 0015
 title: Serve MCP on host loopback with a Host check
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

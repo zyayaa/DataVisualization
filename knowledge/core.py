@@ -27,7 +27,7 @@ def chunk_pages(pages):
 
 
 def is_pdf_name(name):
-    return "/" not in name and "\\" not in name and name.lower().endswith(".pdf")
+    return "/" not in name and name.lower().endswith(".pdf")
 
 
 def stable_names(previous, current):

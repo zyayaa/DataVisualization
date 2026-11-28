@@ -13,7 +13,7 @@ from pypdf import PdfReader
 from core import DOCUMENT_PREFIX, EMBEDDING_DIM, chunk_pages, is_pdf_name, reconcile, stable_names
 
 PDF_DIR = Path("/pdfs")
-EMBEDDINGS_URL = "http://litellm:4000/v1/embeddings"
+EMBEDDINGS_URL = os.environ.get("KNOWLEDGE_EMBEDDINGS_URL", "http://litellm:4000/v1/embeddings")
 SCAN_SECONDS = 5
 
 
@@ -93,7 +93,10 @@ def ingest_one(conn, name: str, digest: str, skipped: set) -> None:
         skip(conn, name, digest, skipped, "no text")
         return
     try:
-        vectors = [embed(text) for _, text in chunks]
+        vectors = []
+        for i, (_, text) in enumerate(chunks, start=1):
+            vectors.append(embed(text))
+            log(f"embedding {name}: chunk {i}/{len(chunks)}")
         store(conn, name, digest, len(pages), chunks, vectors)
     except Exception as e:
         log(f"failed {name}: {type(e).__name__}")

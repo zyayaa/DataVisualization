@@ -54,6 +54,7 @@ services:
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       KNOWLEDGE_DB_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:?set KNOWLEDGE_DB_PASSWORD in .env}
+      KNOWLEDGE_EMBEDDINGS_URL: http://litellm:4000/v1/embeddings
     volumes:
       - ./knowledge/pdfs:/pdfs:ro
     depends_on:

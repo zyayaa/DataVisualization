@@ -313,7 +313,9 @@ def test_ac3_knowledge_compose_block(compose):
     assert isinstance(context, str) and os.path.normpath(context) == "knowledge", f"build context is {context!r}"
 
     env = _environment(knowledge)
-    assert sorted(env) == sorted([MASTER_KEY, PASSWORD_NAME]), f"knowledge environment names are {sorted(env)}"
+    # Amended after epic 002: the embeddings URL is configurable, as a plain value (no secret, no .env entry).
+    assert sorted(env) == sorted([MASTER_KEY, PASSWORD_NAME, "KNOWLEDGE_EMBEDDINGS_URL"]), f"knowledge environment names are {sorted(env)}"
+    assert env["KNOWLEDGE_EMBEDDINGS_URL"] == "http://litellm:4000/v1/embeddings", "KNOWLEDGE_EMBEDDINGS_URL is not the proxy's embeddings endpoint"
     for name in (MASTER_KEY, PASSWORD_NAME):
         assert re.fullmatch(r"\$\{" + name + r":\?[^}]+\}", str(env[name])), f"knowledge {name} is not ${{{name}:?message}}"
 

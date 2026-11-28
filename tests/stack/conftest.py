@@ -7,6 +7,7 @@ inside the test process and are never printed.
 import json
 import subprocess
 import time
+import uuid
 import urllib.error
 import urllib.request
 
@@ -198,3 +199,40 @@ def mcp(stack_up):
             last = type(e).__name__
         time.sleep(3)
     pytest.fail(f"MCP initialize did not succeed in time (last: {last})")
+
+
+def _build_pdf(lines):
+    """A minimal PDF, one page per line of text ("" is a page with no text)."""
+    n = len(lines)
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(n)) + b"] /Count %d >>" % n,
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, line in enumerate(lines):
+        safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        stream = f"BT /F1 12 Tf 50 700 Td ({safe}) Tj ET".encode("latin-1") if line else b""
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % (5 + 2 * i))
+        objs.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+
+
+@pytest.fixture
+def drop_pdf(repo_root):
+    written = []
+
+    def drop(lines):
+        name = f"stack-test-{uuid.uuid4().hex}.pdf"
+        path = repo_root / "knowledge" / "pdfs" / name
+        path.write_bytes(_build_pdf(lines))
+        written.append(path)
+        return name
+
+    yield drop
+    for path in written:
+        path.unlink(missing_ok=True)

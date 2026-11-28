@@ -20,9 +20,34 @@ def _psql(docker_compose, sql):
     ).stdout.strip()
 
 
+def _new_session():
+    """A fresh MCP session; the server forgets sessions when it restarts."""
+    from conftest import _INIT, McpSession, _post
+
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            status, headers, _ = _post({}, _INIT)
+            if status == 200:
+                session = McpSession(headers.get("Mcp-Session-Id"))
+                _post(session.headers, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+                return session
+        except OSError:
+            pass
+        time.sleep(3)
+    pytest.fail("MCP initialize did not succeed in time")
+
+
+@pytest.fixture
+def mcp(stack_up):
+    return _new_session()
+
+
 def _entry(mcp, name):
     is_error, listing = mcp.call("list", {})
     assert not is_error
+    if isinstance(listing, dict):  # a list[dict] tool comes back as {"result": [...]}
+        listing = listing["result"]
     return next((e for e in listing if e["file_name"] == name), None)
 
 
@@ -89,6 +114,7 @@ def test_restart_keeps_chunk_count(mcp, drop_pdf, docker_compose):
     count = _psql(docker_compose, rows)
     assert docker_compose("restart", timeout=300).returncode == 0
     time.sleep(30)
+    mcp = _new_session()
     after = _wait(lambda: _entry(mcp, name), 120)
     assert after is not None and after["chunks"] == before["chunks"]
     assert _psql(docker_compose, rows) == count

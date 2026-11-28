@@ -60,7 +60,21 @@ def store(conn, name: str, digest: str, pages: int, chunks, vectors) -> None:
             )
 
 
-def ingest_one(conn, name: str, digest: str, data: bytes, skipped: set) -> None:
+def file_digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while block := f.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
+def ingest_one(conn, name: str, digest: str, skipped: set) -> None:
+    try:
+        data = (PDF_DIR / name).read_bytes()
+    except OSError:
+        return  # vanished; the next scan decides
+    if hashlib.sha256(data).hexdigest() != digest:
+        return  # changed since it was hashed; the next scan hashes it again
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
@@ -84,22 +98,25 @@ def ingest_one(conn, name: str, digest: str, data: bytes, skipped: set) -> None:
     log(f"embedded {name} ({len(pages)} pages, {len(chunks)} chunks)")
 
 
-def scan_once(conn, previous, skipped: set):
+def scan_once(conn, previous, skipped: set, cache: dict):
     current = scan_disk()
-    hashes, contents = {}, {}
+    hashes = {}
     for name in stable_names(previous, current):
-        try:
-            contents[name] = (PDF_DIR / name).read_bytes()
-        except OSError:
-            continue  # vanished between scan and read; the next scan decides
-        hashes[name] = hashlib.sha256(contents[name]).hexdigest()
+        if name not in cache or cache[name][0] != current[name]:  # hash only new or changed files
+            try:
+                cache[name] = (current[name], file_digest(PDF_DIR / name))
+            except OSError:
+                continue  # vanished between scan and read; the next scan decides
+        hashes[name] = cache[name][1]
+    for name in set(cache) - set(current):
+        del cache[name]
     stored = dict(conn.execute("SELECT file_name, sha256 FROM documents").fetchall())
     to_embed, to_delete = reconcile(current, hashes, stored, skipped)
     for name in to_delete:
         conn.execute("DELETE FROM documents WHERE file_name = %s", (name,))
         log(f"deleted {name}")
     for name in to_embed:
-        ingest_one(conn, name, hashes[name], contents[name], skipped)
+        ingest_one(conn, name, hashes[name], skipped)
     return current
 
 
@@ -107,12 +124,13 @@ def run(connect) -> None:
     """Never returns: an error in one scan is logged and the next scan goes on."""
     previous: dict[str, tuple[int, int]] = {}
     skipped: set[tuple[str, str]] = set()
+    cache: dict[str, tuple[tuple[int, int], str]] = {}  # name -> (size, mtime_ns), sha256
     conn = None
     while True:
         try:
             if conn is None or conn.closed:
                 conn = connect()
-            previous = scan_once(conn, previous, skipped)
+            previous = scan_once(conn, previous, skipped, cache)
         except Exception as e:
             log(f"scan failed: {type(e).__name__}")
             if conn is not None:

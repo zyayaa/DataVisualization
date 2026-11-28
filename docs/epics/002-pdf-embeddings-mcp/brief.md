@@ -66,6 +66,21 @@ source_issue:         # optional inbox issue number
 - Can LiteLLM's container reach the user's Ollama at `host.docker.internal:11435`?
   - Answer: Yes. The user's Ollama listens on `0.0.0.0` on port 11435, not only on loopback.
   - Source: the user, 2026-11-28
+- What vector size does `nomic-embed-text` return on the user's Ollama?
+  - Answer: 768 (`nomic-bert.embedding_length: 768`; a `/api/embed` call returned 768 values). Ollama 0.40.13, F16, 137M. The upstream model card also describes Matryoshka sizes 512 to 64, but Ollama's API exposes no dimension option that was found.
+  - Source: measured on the user's Ollama at `localhost:11435` (`/api/show`, `/api/embed`), 2026-11-28; https://huggingface.co/nomic-ai/nomic-embed-text-v1.5, read 2026-11-28
+- What is the longest input `nomic-embed-text` embeds on the user's Ollama?
+  - Answer: 2,048 tokens, although the model's `num_ctx` parameter is 8192. With `truncate: false`, an input of 2,032 tokens was embedded and one of about 2,060 tokens failed with "the input length exceeds the context length". `/api/show` reports `nomic-bert.context_length: 2048`.
+  - Source: measured on the user's Ollama at `localhost:11435`, 2026-11-28; https://ollama.com/library/nomic-embed-text ("2K context window"), read 2026-11-28
+- Does `nomic-embed-text` expect task prefixes on its inputs?
+  - Answer: Yes. "the text prompt must include a task instruction prefix", with `search_document:` for documents and `search_query:` for queries. The Ollama pages do not mention it.
+  - Source: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5, read 2026-11-28
+- Do changes on the macOS host reach a container's inotify watch through a bind mount on Docker Desktop?
+  - Answer: Yes, but not as on native Linux. A test on Docker Desktop with engine 29.9.3 saw `CREATE`, `MODIFY` and `DELETE` for creating, appending to and deleting a file, with `CREATE` repeated. There was no `CLOSE_WRITE`, and a rename showed up as `DELETE` and `CREATE`, not `MOVED_TO`. So an event does not say when a file has been fully written. Docker's own docs do not describe this, and docker/for-mac issue #7246 (2024) reported `DELETE` missing.
+  - Source: measured on the user's machine with `inotifywait` in an `alpine` container on a bind mount, 2026-11-28; https://github.com/docker/for-mac/issues/7246, read 2026-11-28
+- Do the Python file-watching libraries offer polling?
+  - Answer: Yes. `watchfiles` has `force_polling` ("always use polling instead of file system notifications") and reads `WATCHFILES_FORCE_POLLING`. `watchdog` has `PollingObserver`.
+  - Source: https://watchfiles.helpmanual.io/api/watch/ and https://github.com/gorakhargosh/watchdog/blob/master/README.rst, read 2026-11-28
 
 **Assumptions:** <!-- what Claude assumed after the interview, each with its id (A1, A2, ...), or "none". Tick one to keep it; strike it through and tick it to reject it. An id is never deleted, renumbered or used again. An unticked assumption fails sdlc-lint. -->
 - [x] A1: ~~The watched folder is `workspace/pdfs/`, inside the existing data folder.~~

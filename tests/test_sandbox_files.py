@@ -25,7 +25,6 @@ FORBIDDEN_KEYS = (
     "environment",
     "env_file",
     "user",
-    "container_name",
     "deploy",
     "mem_limit",
     "cpus",
@@ -86,6 +85,11 @@ def test_ac4_sandbox_has_none_of_the_forbidden_keys(compose):
     assert service, "the sandbox service is empty"
     present = [key for key in FORBIDDEN_KEYS if key in service]
     assert present == [], f"sandbox has forbidden keys: {present}"
+
+
+def test_sandbox_container_name_is_sandbox(compose):
+    """ADR 0018: the host finds the sandbox by the fixed container name `sandbox`."""
+    assert _sandbox(compose).get("container_name") == "sandbox"
 
 
 def test_ac5_sandbox_mounts_only_the_workspace_read_write(compose, repo_root):

@@ -33,8 +33,37 @@ services:
       timeout: 5s
       retries: 10
 
+  vectordb:
+    image: pgvector/pgvector:0.8.7-pg16
+    environment:
+      POSTGRES_USER: knowledge
+      POSTGRES_DB: knowledge
+      POSTGRES_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:?set KNOWLEDGE_DB_PASSWORD in .env}
+    volumes:
+      - knowledge_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledge -d knowledge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  knowledge:
+    build: ./knowledge
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      KNOWLEDGE_DB_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:?set KNOWLEDGE_DB_PASSWORD in .env}
+      KNOWLEDGE_EMBEDDINGS_URL: http://litellm:4000/v1/embeddings
+    volumes:
+      - ./knowledge/pdfs:/pdfs:ro
+    depends_on:
+      vectordb:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+
   sandbox:
-    container_name: sandbox
     build: ./sandbox
     network_mode: none
     init: true
@@ -43,3 +72,4 @@ services:
 
 volumes:
   litellm_pgdata:
+  knowledge_pgdata:

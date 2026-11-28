@@ -1,7 +1,7 @@
 ---
 id: 0013
 title: Store 768-dimension vectors under an HNSW index
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

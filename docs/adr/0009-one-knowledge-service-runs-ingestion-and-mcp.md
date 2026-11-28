@@ -1,7 +1,7 @@
 ---
 id: 0009
 title: One knowledge service runs ingestion and MCP
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

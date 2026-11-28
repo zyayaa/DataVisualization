@@ -1,7 +1,7 @@
 ---
 id: 0016
 title: Extract PDF text with pypdf
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

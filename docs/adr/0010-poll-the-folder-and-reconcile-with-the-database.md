@@ -1,7 +1,7 @@
 ---
 id: 0010
 title: Poll the folder and reconcile with the database
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

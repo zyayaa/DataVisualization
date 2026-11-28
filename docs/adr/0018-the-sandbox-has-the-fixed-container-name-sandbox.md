@@ -1,7 +1,7 @@
 ---
 id: 0018
 title: The sandbox has the fixed container name sandbox
-status: accepted      # proposed | accepted | superseded
+status: superseded      # proposed | accepted | superseded
 epic:
 supersedes: 0002
 ---

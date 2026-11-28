@@ -1,7 +1,7 @@
 ---
 id: 0012
 title: Page-bound chunks of at most 1,500 characters
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

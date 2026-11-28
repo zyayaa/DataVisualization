@@ -1,7 +1,7 @@
 ---
 id: 0011
 title: Embed via a LiteLLM alias with the master key
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

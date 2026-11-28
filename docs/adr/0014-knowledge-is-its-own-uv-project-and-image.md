@@ -1,7 +1,7 @@
 ---
 id: 0014
 title: knowledge is its own uv project and image
-status: proposed
+status: accepted
 epic: 002
 supersedes:
 ---

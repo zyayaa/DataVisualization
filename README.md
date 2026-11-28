@@ -1,6 +1,6 @@
 # data-visualization-agent
 
-LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs three services: `litellm` (an LLM proxy), `db` (its Postgres database) and `sandbox` (a container for code an LLM generates).
+LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs five services: `litellm` (an LLM proxy), `db` (its Postgres database), `sandbox` (a container for code an LLM generates), `vectordb` (a Postgres with pgvector for PDF chunks) and `knowledge` (embeds PDFs and serves them over MCP).
 
 ## Set-up
 
@@ -10,7 +10,7 @@ LangChain/LangGraph project for data visualization (early scaffold). A Docker Co
 
 The proxy listens on `http://127.0.0.1:4000` (loopback only). The admin UI is at `http://127.0.0.1:4000/ui`; log in with `UI_USERNAME` and `UI_PASSWORD`. API callers send `Authorization: Bearer <LITELLM_MASTER_KEY>`.
 
-`docker compose down` stops the stack. Two checkouts of the repository on one host share one stack, because the project name is fixed. The sandbox's container name is fixed too, so no other container on the host may be named `sandbox` (`docs/adr/0018-the-sandbox-has-the-fixed-container-name-sandbox.md`).
+`docker compose down` stops the stack. Two checkouts of the repository on one host share one stack, because the project name is fixed. The sandbox has no fixed container name, so it cannot collide with another project's container (`docs/adr/0019-the-sandbox-is-found-by-its-compose-labels-again.md`).
 
 ## The salt key
 
@@ -22,13 +22,29 @@ The volume `litellm_pgdata` holds the Postgres database of the proxy (keys, sett
 
 ## The sandbox
 
-The sandbox has no network, no secrets and one read-write mount: `workspace/` at `/workspace`. It runs as the image's own user, `sandboxuser`, with no user remapping (`docs/adr/0006-the-sandbox-runs-as-the-images-user-with-no-user-remapping.md`). On Linux, writes to the workspace mount may fail when the owner of `workspace/` has another user id than `sandboxuser`; this is a known limitation, not fixed with `user:`. The host reaches the sandbox only through `docker exec`, finding it by its container name, `sandbox` (`docs/adr/0001-the-sandbox-has-no-network-and-is-controlled-through-docker-exec.md`, `docs/adr/0018-the-sandbox-has-the-fixed-container-name-sandbox.md`).
+The sandbox has no network, no secrets and one read-write mount: `workspace/` at `/workspace`. It runs as the image's own user, `sandboxuser`, with no user remapping (`docs/adr/0006-the-sandbox-runs-as-the-images-user-with-no-user-remapping.md`). On Linux, writes to the workspace mount may fail when the owner of `workspace/` has another user id than `sandboxuser`; this is a known limitation, not fixed with `user:`. The host reaches the sandbox only through `docker exec`, finding it by its Compose labels (project `data-visualization-agent`, service `sandbox`); use `docker compose exec sandbox …` by hand (`docs/adr/0001-the-sandbox-has-no-network-and-is-controlled-through-docker-exec.md`, `docs/adr/0019-the-sandbox-is-found-by-its-compose-labels-again.md`).
 
 `workspace/*.parquet` is stored with Git LFS; without `git-lfs` the file is a small pointer.
 
 ## Claude models
 
 The proxy serves one alias, `haiku`, mapped in `litellm/config.yaml` to `anthropic/claude-haiku-5-5`. It calls Anthropic with `ANTHROPIC_API_KEY` from `.env`, a pay-as-you-go key from console.anthropic.com; a Claude subscription does not work here.
+
+## The PDF knowledge service
+
+The embedding model must already be pulled on your Ollama at port 11435: run `ollama pull nomic-embed-text` first. The stack never pulls it.
+
+1. Drop PDFs into `knowledge/pdfs/` (git-ignored). The `knowledge` service embeds new and changed files and forgets deleted ones.
+2. Connect an MCP client on this machine to `http://127.0.0.1:8765/mcp`. The tools are `search` (a phrase, optional `limit` 1 to 20; returns file name, page, text and distance, closest first) and `list`.
+3. Watch it work with `docker compose logs knowledge`.
+
+## The knowledge database
+
+`KNOWLEDGE_DB_PASSWORD` in `.env` is the password of `vectordb`. The volume `knowledge_pgdata` holds the PDF chunks and their embeddings; `docker compose down` keeps it and `docker compose down -v` deletes it (together with `litellm_pgdata`).
+
+## Knowledge service limits
+
+The MCP server has no authentication, so it is published on loopback only and is reachable from this machine only. PDFs without a text layer are skipped: there is no OCR. The stack is set up for Docker Desktop on macOS.
 
 ## Tests
 

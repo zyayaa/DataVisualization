@@ -10,7 +10,12 @@ KEY_REF = "os.environ/ANTHROPIC_API_KEY"
 
 
 def test_config_maps_each_alias_to_an_anthropic_model_with_the_key(proxy_config):
-    models = {m["model_name"]: m["litellm_params"] for m in proxy_config.get("model_list") or []}
+    # The embedding alias (item 002/01) routes to Ollama and is checked in test_knowledge_stack_files.py.
+    models = {
+        m["model_name"]: m["litellm_params"]
+        for m in proxy_config.get("model_list") or []
+        if m["model_name"] != "nomic-embed-text"
+    }
     assert set(models) == ALIASES
     for alias, params in models.items():
         assert params["model"].startswith("anthropic/claude-"), alias

@@ -221,8 +221,10 @@ Database checks run `docker compose exec -T vectordb psql -U knowledge -d knowle
   - Live (person): a PDF deleted while the stack was down is removed at the first scan after the start (A5).
   - Live (person): an unexpected error in one scan is logged and the loop goes on; the thread never ends (ADR 0009).
   - Live (person): the stack test stops `litellm`; it starts it again in a `finally`, and removes every `stack-test-*.pdf` it wrote.
-- Files expected to change: `knowledge/ingest.py` (new), `knowledge/server.py`, `knowledge/pyproject.toml`, `knowledge/uv.lock`, `tests/test_knowledge_ingest_files.py` (new), `tests/stack/conftest.py`, `tests/stack/test_knowledge_ingest.py` (new)
-- Existing tests expected to change: `tests/stack/conftest.py`: the `drop_pdf` fixture is added.
+- Files expected to change: `knowledge/ingest.py` (new), `knowledge/server.py`, `knowledge/pyproject.toml`, `knowledge/uv.lock`, `tests/test_knowledge_ingest_files.py` (new), `tests/test_knowledge_service_files.py`, `tests/stack/conftest.py`, `tests/stack/test_knowledge_ingest.py` (new)
+- Existing tests expected to change:
+  - `tests/stack/conftest.py`: the `drop_pdf` fixture is added.
+  - `tests/test_knowledge_service_files.py`: `test_ac1_pyproject_and_lock_declare_mcp_2_and_psycopg` and `test_ac1_edge_lock_is_generated_for_this_project_and_root_untouched` assert the runtime dependencies are exactly `mcp` and `psycopg`; both are amended to expect exactly `mcp`, `psycopg` and `pypdf` (ADR 0016).
 - Dependencies to add: `pypdf` (text extraction per page, ADR 0016), in `knowledge/pyproject.toml` and `knowledge/uv.lock` only
 - Docs to update: none (slice 05)
 - Manual checks: none

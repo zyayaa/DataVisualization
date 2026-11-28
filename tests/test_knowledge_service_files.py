@@ -200,17 +200,17 @@ def _run_pytest_junit(repo_root, tmp_path, module) -> tuple[int, dict[str, str]]
 
 
 def test_ac1_pyproject_and_lock_declare_mcp_2_and_psycopg(repo_root):
-    """AC1: `requires-python` is `>=3.15`; dependencies exactly `mcp` (2.x) and `psycopg` without `binary`; the lock locks both."""
+    """AC1 (amended by item 04, ADR 0016): `requires-python` is `>=3.15`; dependencies exactly `mcp` (2.x), `psycopg` without `binary` and `pypdf`; the lock locks all three."""
     project = _toml(repo_root, "knowledge/pyproject.toml").get("project") or {}
     assert project.get("requires-python") == ">=3.15", f"requires-python is {project.get('requires-python')!r}"
     requirements = [Requirement(str(d)) for d in project.get("dependencies") or []]
     names = sorted(r.name.lower() for r in requirements)
-    assert names == ["mcp", "psycopg"], f"runtime dependencies are {names}, expected exactly mcp and psycopg"
+    assert names == ["mcp", "psycopg", "pypdf"], f"runtime dependencies are {names}, expected exactly mcp, psycopg and pypdf"
     by_name = {r.name.lower(): r for r in requirements}
     assert "binary" not in {e.lower() for e in by_name["psycopg"].extras}, "psycopg is declared with the binary extra"
 
     packages = _lock_packages(_toml(repo_root, "knowledge/uv.lock"))
-    for name in ("mcp", "psycopg"):
+    for name in ("mcp", "psycopg", "pypdf"):
         assert name in packages, f"knowledge/uv.lock does not lock {name}"
     assert "psycopg-binary" not in packages, "knowledge/uv.lock locks psycopg-binary"
     locked_mcp = str(packages["mcp"].get("version", ""))
@@ -223,7 +223,7 @@ def test_ac1_pyproject_and_lock_declare_mcp_2_and_psycopg(repo_root):
 
 
 def test_ac1_edge_lock_is_generated_for_this_project_and_root_untouched(repo_root):
-    """AC1 edge case: `knowledge/uv.lock` is uv's lock of `knowledge/pyproject.toml`; the root project names none of the service's dependencies."""
+    """AC1 edge case (amended by item 04: root depends on exactly mcp, psycopg, pypdf): `knowledge/uv.lock` is uv's lock of `knowledge/pyproject.toml`; the root project names none of the service's dependencies."""
     project = _toml(repo_root, "knowledge/pyproject.toml").get("project") or {}
     lock = _toml(repo_root, "knowledge/uv.lock")
     assert isinstance(lock.get("version"), int), "knowledge/uv.lock has no uv lock format version"
@@ -232,7 +232,7 @@ def test_ac1_edge_lock_is_generated_for_this_project_and_root_untouched(repo_roo
     assert len(roots) == 1, "knowledge/uv.lock holds no single root package for knowledge/"
     assert roots[0].get("name") == project.get("name"), "the lock's root package is not the knowledge project"
     locked_deps = sorted(str(d.get("name")) for d in roots[0].get("dependencies") or [])
-    assert locked_deps == ["mcp", "psycopg"], f"the lock's root package depends on {locked_deps}"
+    assert locked_deps == ["mcp", "psycopg", "pypdf"], f"the lock's root package depends on {locked_deps}"
 
     root_deps = {Requirement(str(d)).name.lower() for d in (_toml(repo_root, "pyproject.toml").get("project") or {}).get("dependencies") or []}
     assert root_deps.isdisjoint(SERVICE_DEPENDENCIES), "the root pyproject.toml names a knowledge service dependency"

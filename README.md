@@ -1,6 +1,6 @@
 # data-visualization-agent
 
-LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs three services: `litellm` (an LLM proxy), `db` (its Postgres database) and `sandbox` (a container for code an LLM generates).
+LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs five services: `litellm` (an LLM proxy), `db` (its Postgres database), `sandbox` (a container for code an LLM generates), `vectordb` (a Postgres with pgvector for PDF chunks) and `knowledge` (embeds PDFs and serves them over MCP).
 
 ## Set-up
 
@@ -29,6 +29,22 @@ The sandbox has no network, no secrets and one read-write mount: `workspace/` at
 ## Claude models
 
 The proxy serves one alias, `haiku`, mapped in `litellm/config.yaml` to `anthropic/claude-haiku-5-5`. It calls Anthropic with `ANTHROPIC_API_KEY` from `.env`, a pay-as-you-go key from console.anthropic.com; a Claude subscription does not work here.
+
+## The PDF knowledge service
+
+The embedding model must already be pulled on your Ollama at port 11435: run `ollama pull nomic-embed-text` first. The stack never pulls it.
+
+1. Drop PDFs into `knowledge/pdfs/` (git-ignored). The `knowledge` service embeds new and changed files and forgets deleted ones.
+2. Connect an MCP client on this machine to `http://127.0.0.1:8765/mcp`. The tools are `search` (a phrase, optional `limit` 1 to 20; returns file name, page, text and distance, closest first) and `list`.
+3. Watch it work with `docker compose logs knowledge`.
+
+## The knowledge database
+
+`KNOWLEDGE_DB_PASSWORD` in `.env` is the password of `vectordb`. The volume `knowledge_pgdata` holds the PDF chunks and their embeddings; `docker compose down` keeps it and `docker compose down -v` deletes it (together with `litellm_pgdata`).
+
+## Knowledge service limits
+
+The MCP server has no authentication, so it is published on loopback only and is reachable from this machine only. PDFs without a text layer are skipped: there is no OCR. The stack is set up for Docker Desktop on macOS.
 
 ## Tests
 

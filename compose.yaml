@@ -47,6 +47,21 @@ services:
       timeout: 5s
       retries: 10
 
+  knowledge:
+    build: ./knowledge
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      KNOWLEDGE_DB_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:?set KNOWLEDGE_DB_PASSWORD in .env}
+    volumes:
+      - ./knowledge/pdfs:/pdfs:ro
+    depends_on:
+      vectordb:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+
   sandbox:
     build: ./sandbox
     network_mode: none

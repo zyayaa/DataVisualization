@@ -11,3 +11,7 @@ __pycache__/
 # Agent output in workspace/; only the dataset is committed.
 workspace/*
 !workspace/dataset.parquet
+
+# PDFs dropped into the knowledge service; only .gitkeep is committed.
+knowledge/pdfs/*
+!knowledge/pdfs/.gitkeep

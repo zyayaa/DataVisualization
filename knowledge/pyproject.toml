@@ -1,0 +1,9 @@
+[project]
+name = "knowledge"
+version = "0.1.0"
+description = "PDF knowledge service: pgvector schema and MCP server"
+requires-python = ">=3.15"
+dependencies = [
+    "mcp>=2,<3",
+    "psycopg>=3,<4",
+]

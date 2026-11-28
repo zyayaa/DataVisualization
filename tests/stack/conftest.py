@@ -15,6 +15,7 @@ from dotenv import dotenv_values
 
 PROXY_URL = "http://127.0.0.1:4000"
 PROJECT = "data-visualization-agent"
+MCP_URL = "http://127.0.0.1:8765/mcp"
 
 
 @pytest.fixture(scope="session")
@@ -49,7 +50,7 @@ def secrets(repo_root):
 
 @pytest.fixture(scope="session")
 def stack_up(docker_compose):
-    result = docker_compose("up", "-d", timeout=15 * 60)
+    result = docker_compose("up", "-d", "--build", timeout=15 * 60)
     started = result.returncode == 0
     assert started, "docker compose up -d failed"
     deadline = time.monotonic() + 300
@@ -106,3 +107,94 @@ def container_env_names(docker_compose):
         return {line.partition("=")[0] for line in out.splitlines() if line}
 
     return names
+
+
+_INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-03-26",
+        "capabilities": {},
+        "clientInfo": {"name": "stack-test", "version": "0"},
+    },
+}
+_BASE_HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+
+
+def _post(headers, body, timeout=30):
+    """(status, response headers, text). No session; standard library only."""
+    req = urllib.request.Request(
+        MCP_URL, data=json.dumps(body).encode(), headers={**_BASE_HEADERS, **headers}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode()
+
+
+def _parse(text):
+    """The JSON-RPC message of a JSON or text/event-stream body."""
+    text = text.strip()
+    if text.startswith("{"):
+        return json.loads(text)
+    for line in text.splitlines():
+        if line.startswith("data:") and line[5:].strip():
+            return json.loads(line[5:])
+    return {}
+
+
+@pytest.fixture(scope="session")
+def mcp_post():
+    def post(headers, body):
+        return _post(headers, body)[0]
+
+    return post
+
+
+class McpSession:
+    def __init__(self, session_id):
+        self.headers = {"Mcp-Session-Id": session_id, "MCP-Protocol-Version": "2025-03-26"} if session_id else {}
+        self._id = 1
+
+    def _rpc(self, method, params=None):
+        self._id += 1
+        status, _, text = _post(self.headers, {"jsonrpc": "2.0", "id": self._id, "method": method, "params": params or {}})
+        assert status == 200, f"{method} returned {status}"
+        return _parse(text)
+
+    def tools(self):
+        return {t["name"] for t in self._rpc("tools/list").get("result", {}).get("tools", [])}
+
+    def call(self, name, arguments):
+        message = self._rpc("tools/call", {"name": name, "arguments": arguments})
+        if "error" in message:
+            return True, message["error"].get("message")
+        result = message.get("result", {})
+        content = result.get("structuredContent")
+        if content is None:
+            texts = [c.get("text", "") for c in result.get("content", [])]
+            try:
+                content = [json.loads(t) for t in texts] if len(texts) != 1 else json.loads(texts[0])
+            except ValueError:
+                content = texts
+        return bool(result.get("isError")), content
+
+
+@pytest.fixture(scope="session")
+def mcp(stack_up):
+    deadline = time.monotonic() + 180
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            status, headers, text = _post({}, _INIT)
+            if status == 200:
+                session = McpSession(headers.get("Mcp-Session-Id"))
+                _post(session.headers, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+                return session
+            last = status
+        except OSError as e:
+            last = type(e).__name__
+        time.sleep(3)
+    pytest.fail(f"MCP initialize did not succeed in time (last: {last})")

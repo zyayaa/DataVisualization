@@ -2,11 +2,14 @@
 
 import asyncio
 import os
+import threading
 import time
 
 import psycopg
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+
+import ingest
 
 SCHEMA = [
     "CREATE EXTENSION IF NOT EXISTS vector",
@@ -55,7 +58,19 @@ def main() -> None:
         allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
         allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
     )
+    threading.Thread(target=ingest.run, args=(connect,), daemon=True).start()
     server = MCPServer("knowledge")
+
+    @server.tool(name="list")
+    def list_documents() -> list[dict]:
+        """List the embedded PDFs: file name, pages, chunks and embedding time."""
+        with connect() as conn:
+            rows = conn.execute(
+                """SELECT d.file_name, d.pages, count(c.id), d.embedded_at FROM documents d
+                   LEFT JOIN chunks c ON c.document_id = d.id GROUP BY d.id ORDER BY d.file_name"""
+            ).fetchall()
+        return [{"file_name": n, "pages": p, "chunks": c, "embedded_at": t.isoformat()} for n, p, c, t in rows]
+
     asyncio.run(server.run_streamable_http_async(host="0.0.0.0", port=8765, streamable_http_path="/mcp", transport_security=security))
 
 

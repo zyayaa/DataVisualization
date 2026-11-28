@@ -39,7 +39,7 @@ This document describes the repository as it is on `main` after pull request #14
 
 ### `src/tools/`
 
-- `sandbox.py`: a module-level `docker.from_env()` client; `sandbox()` returns the container named `sandbox` (ADR 0018).
+- `sandbox.py`: a module-level `docker.from_env()` client; `sandbox()` returns the container that carries the Compose labels of project `data-visualization-agent` and service `sandbox`, and raises a clear error when none is running (ADR 0019).
 - `filesystem.py`: `list_workspace_files` runs `ls -la /workspace` in the sandbox; `save_python_script` writes a `.py` file into `/workspace` with `put_archive`, keeping only the last path segment of the name.
 - `shell.py`: `execute_command` runs `timeout 30s bash -c <command>` in the sandbox in `/workspace`, as `root`, and returns the exit code, stdout and stderr.
 
@@ -54,7 +54,7 @@ This document describes the repository as it is on `main` after pull request #14
 
 - `litellm`: the LiteLLM proxy, pinned to `ghcr.io/berriai/litellm:v1.108.18`. It listens on `127.0.0.1:4000` only, serving an OpenAI-compatible API, the admin UI at `/ui` and an unauthenticated readiness check at `/health/readiness`. It serves one alias, `haiku`, mapped to `anthropic/claude-haiku-5-5` and authenticated with `ANTHROPIC_API_KEY` (ADR 0017).
 - `db`: Postgres (`postgres:16`) for LiteLLM's own records, with no published port. Its data is in the named volume `litellm_pgdata`. `litellm` starts only once `db` reports healthy (ADR 0004).
-- `sandbox`: built from `sandbox/Dockerfile` (`python:3.15-slim`, pandas, seaborn, matplotlib, scipy, pyarrow, tabulate, non-root `sandboxuser`, `MPLBACKEND=Agg`). It idles on `tail -f /dev/null`, with Docker's init process as PID 1. It has no network (`network_mode: none`), no secrets and one mount: `workspace/` at `/workspace`, read-write (ADR 0001). Its container name is fixed to `sandbox` (ADR 0018). Its main process runs as `sandboxuser` (ADR 0006); the agent's commands are exec'd as `root`.
+- `sandbox`: built from `sandbox/Dockerfile` (`python:3.15-slim`, pandas, seaborn, matplotlib, scipy, pyarrow, tabulate, non-root `sandboxuser`, `MPLBACKEND=Agg`). It idles on `tail -f /dev/null`, with Docker's init process as PID 1. It has no network (`network_mode: none`), no secrets and one mount: `workspace/` at `/workspace`, read-write (ADR 0001). It has no fixed container name; it is found by its Compose labels (ADR 0019). Its main process runs as `sandboxuser` (ADR 0006); the agent's commands are exec'd as `root`.
 
 The agent (`src/main.py`) is not a container. It runs on the host.
 
@@ -62,7 +62,7 @@ The agent (`src/main.py`) is not a container. It runs on the host.
 
 - The host calls the proxy at `http://127.0.0.1:4000` with the master key. The proxy is not reachable from the LAN.
 - The host caller never sends an Anthropic credential. Only `litellm` holds `ANTHROPIC_API_KEY` and talks to Anthropic. The proxy forwards no client headers.
-- The host controls `sandbox` through the Docker Engine API (`exec`, `put_archive`), finding it by the container name `sandbox`.
+- The host controls `sandbox` through the Docker Engine API (`exec`, `put_archive`), finding it by the Compose labels `com.docker.compose.project=data-visualization-agent` and `com.docker.compose.service=sandbox`.
 - `sandbox` may call nothing: not the internet, not the proxy, not the database, not the host. Data enters and leaves it only through `workspace/`.
 - Only `litellm` talks to `db`.
 - The chart PNGs in `workspace/` are sent to Anthropic, through the proxy, by the reviewer.
@@ -119,4 +119,5 @@ In `docs/adr/`:
 - 0006: The sandbox runs as the image's user, with no user remapping
 - 0007: The capability gate is a live probe with a direct control request, run before the build (superseded by 0017)
 - 0017: The proxy calls Anthropic with a pay-as-you-go API key
-- 0018: The sandbox has the fixed container name sandbox
+- 0018: The sandbox has the fixed container name sandbox (superseded by 0019)
+- 0019: The sandbox is found by its Compose labels again

@@ -1,106 +1,110 @@
 # Architecture
 
-Status: early scaffold. This document describes the repository as it is today. Anything labelled **Intent** is stated or implied by the project metadata but has no code behind it.
+This document describes the repository as it is on `main` after pull request #14. Anything labelled **Intent** is stated or implied by the project but has no code behind it.
 
 ## Purpose
 
 - **Intent** (from `pyproject.toml`): "LangChain and LangGraph project for data visualization". The project name is `data-visualization-agent`.
-- **Implemented:** a single entry point that prints `Hello World`. No agent, graph, tool, chart or data-loading code exists.
+- **Implemented:** a LangGraph agent that explores the parquet data in `workspace/`, writes and runs Python in the `sandbox` container to draw Seaborn charts, and has a second LLM review the resulting PNGs until they pass or ten reviews have run. The request it works on is fixed in `src/main.py`.
 
 ## Components
 
 | Component | Path | State |
 |---|---|---|
-| Entry point | `src/main.py` | Implemented (placeholder) |
-| Data workspace | `workspace/` | One dataset committed; nothing reads it |
+| Entry point and graph | `src/main.py` | Implemented |
+| Agents | `src/agents/` (`agentstate.py`, `developer.py`, `reviewer.py`) | Implemented |
+| Tools | `src/tools/` (`filesystem.py`, `shell.py`, `sandbox.py`) | Implemented |
+| Data workspace | `workspace/` | One dataset; read and written by the agent through the sandbox |
 | Project metadata | `pyproject.toml`, `uv.lock` | Implemented |
-| Compose stack | `compose.yaml` | Implemented: services `sandbox`, `litellm`, `db` |
-| Sandbox image | `sandbox/Dockerfile` | Implemented; started by the stack, nothing execs into it yet |
-| LiteLLM proxy config | `litellm/config.yaml` | Implemented with no model (`model_list: []`); no code calls the proxy yet |
-| Example env file | `env.example` | Implemented (names only, no values) |
-| Workflow tooling | `.sdlc.json`, `.claude/settings.json`, `.github/ISSUE_TEMPLATE/sdlc-inbox.yml`, `docs/epics/README.md` | Development process only, not part of the runtime |
+| Compose stack | `compose.yaml` | Implemented: services `litellm`, `db`, `sandbox` |
+| Sandbox image | `sandbox/Dockerfile` | Implemented |
+| LiteLLM proxy config | `litellm/config.yaml` | Implemented: one alias, `haiku` |
+| Example env file | `env.example` | Implemented (names and placeholders, no secrets) |
+| Tests | `tests/`, `tests/stack/` | Implemented |
+| Workflow tooling | `.sdlc.json`, `.claude/settings.json`, `.github/ISSUE_TEMPLATE/sdlc-inbox.yml`, `docs/epics/` | Development process only, not part of the runtime |
 
 ### `src/main.py`
 
-The whole application, 8 lines:
+- Calls `load_dotenv()` at import time and reads `LITELLM_MASTER_KEY`; it raises `ValueError` if the variable is unset.
+- Builds one `ChatOpenAI` client for the model `haiku` at `http://localhost:4000/v1`, with the master key as the API key and `max_retries=2`. Both agents share it.
+- Builds a `StateGraph(AgentState)` with three nodes: `developer`, `developer_tools` (a `ToolNode` over the developer's tools) and `reviewer`. Edges: `START → developer`; `developer → developer_tools` while the last message has tool calls, otherwise `developer → reviewer`; `developer_tools → developer`; `reviewer → __end__` when approved or after ten reviews, otherwise `reviewer → developer`.
+- Runs the graph once on a fixed request (explore the parquet files, focus on "Vila Nova de Famalicao", produce two Seaborn charts) with `recursion_limit=100`, and prints each message.
+- Imports its modules as top-level packages (`agents`, `tools`), so it is run from the repository root as `uv run python src/main.py`.
 
-- Defines the module constant `WORKSPACE_PATH = "./workspace"`. It is not used anywhere. The path is relative, so it resolves against the current working directory, not the file's location.
-- Calls `load_dotenv()` at import time, loading a `.env` file into the environment if one exists. No environment variable is read afterwards.
-- Under `if __name__ == "__main__":` prints `Hello World`.
+### `src/agents/`
 
-There is no package, no other module, and no test.
+- `AgentState` extends LangGraph's `MessagesState` with `approved: bool` and `attempts: int`.
+- `Developer` binds the three tools to the model and prepends a fixed system prompt: explore each parquet file with pandas first, then write `generate_charts.py` following Seaborn rules (theme, chart choice, colour-blind palettes, titles and units), save PNGs at 300 dpi in `/workspace` and check they exist.
+- `Reviewer` uses the model with structured output (`VisualReview`: `approved`, `detected_issues`, `fix_instructions`). It reads every `./workspace/*.png` on the host, relative to the current directory, and sends them base64-encoded to the model. On rejection it adds a message with the issues and fix instructions for the developer; on no PNGs it adds a message saying so. It stops after ten reviews.
+
+### `src/tools/`
+
+- `sandbox.py`: a module-level `docker.from_env()` client; `sandbox()` returns the container named `sandbox` (ADR 0018).
+- `filesystem.py`: `list_workspace_files` runs `ls -la /workspace` in the sandbox; `save_python_script` writes a `.py` file into `/workspace` with `put_archive`, keeping only the last path segment of the name.
+- `shell.py`: `execute_command` runs `timeout 30s bash -c <command>` in the sandbox in `/workspace`, as `root`, and returns the exit code, stdout and stderr.
 
 ### `workspace/`
 
-- `workspace/dataset.parquet`, about 53 MB, stored with Git LFS (`.gitattributes` tracks `*.parquet`).
-- By its file name it holds hourly electric-mobility (EV charging) consumption. Its schema, time range and the meaning of `01_a_10` are not documented in the repository and no code inspects them.
-- **Intent:** `WORKSPACE_PATH` suggests this folder is where the system will read data from (and possibly write to). That is not implemented.
+- `workspace/dataset.parquet`, stored with Git LFS (`.gitattributes` tracks `*.parquet`). By its original file name it holds hourly electric-mobility (EV charging) consumption. Its schema is not documented in the repository; the agent discovers it at run time.
+- The agent writes scripts and PNG charts into this folder through the sandbox mount.
 
 ### Compose stack
 
 `docker compose up -d` from the repository root starts three containers under the fixed project name `data-visualization-agent`.
 
-- `sandbox`: built from `sandbox/Dockerfile` (Python 3.15-slim, pandas, seaborn, matplotlib, scipy, Excel readers, non-root `sandboxuser`). It idles on `tail -f /dev/null`, with Docker's init process as PID 1 (`init: true`). It has no network (`network_mode: none`), no secrets and one mount: `workspace/` at `/workspace`, read-write.
-- `litellm`: the LiteLLM proxy, pinned to the release tag `v1.108.18`. It listens on `127.0.0.1:4000` only, serving an OpenAI-compatible API, the admin UI at `/ui` and an unauthenticated readiness check at `/health/readiness`. The recorded verdict of the capability probe (ADR 0007) is "No Claude": the one probe returned HTTP 429 and the user chose not to configure Claude. So the proxy has no Claude model (`model_list: []`) and holds no subscription token. Configuring Claude later needs a new verdict record. No Anthropic API key is configured anywhere.
-- `db`: Postgres (`postgres:16`) for LiteLLM's own records, with no published port. Its data is in the named volume `litellm_pgdata`. `litellm` starts only once `db` reports healthy.
+- `litellm`: the LiteLLM proxy, pinned to `ghcr.io/berriai/litellm:v1.108.18`. It listens on `127.0.0.1:4000` only, serving an OpenAI-compatible API, the admin UI at `/ui` and an unauthenticated readiness check at `/health/readiness`. It serves one alias, `haiku`, mapped to `anthropic/claude-haiku-5-5` and authenticated with `ANTHROPIC_API_KEY` (ADR 0017).
+- `db`: Postgres (`postgres:16`) for LiteLLM's own records, with no published port. Its data is in the named volume `litellm_pgdata`. `litellm` starts only once `db` reports healthy (ADR 0004).
+- `sandbox`: built from `sandbox/Dockerfile` (`python:3.15-slim`, pandas, seaborn, matplotlib, scipy, pyarrow, tabulate, non-root `sandboxuser`, `MPLBACKEND=Agg`). It idles on `tail -f /dev/null`, with Docker's init process as PID 1. It has no network (`network_mode: none`), no secrets and one mount: `workspace/` at `/workspace`, read-write (ADR 0001). Its container name is fixed to `sandbox` (ADR 0018). Its main process runs as `sandboxuser` (ADR 0006); the agent's commands are exec'd as `root`.
 
 The agent (`src/main.py`) is not a container. It runs on the host.
 
 ## Boundaries
 
-`src/main.py` still calls nothing. The stack sets these boundaries for the code that will:
-
-- The host may call the proxy at `http://127.0.0.1:4000` with the master key. The proxy is not reachable from the LAN.
-- The host caller never sends an Anthropic credential to the proxy. The proxy forwards no client headers to Anthropic.
-- The host may control `sandbox` through the Docker Engine API (exec). The container is found by the Compose labels `com.docker.compose.project=data-visualization-agent` and `com.docker.compose.service=sandbox`.
+- The host calls the proxy at `http://127.0.0.1:4000` with the master key. The proxy is not reachable from the LAN.
+- The host caller never sends an Anthropic credential. Only `litellm` holds `ANTHROPIC_API_KEY` and talks to Anthropic. The proxy forwards no client headers.
+- The host controls `sandbox` through the Docker Engine API (`exec`, `put_archive`), finding it by the container name `sandbox`.
 - `sandbox` may call nothing: not the internet, not the proxy, not the database, not the host. Data enters and leaves it only through `workspace/`.
-- Only `litellm` talks to Anthropic and to `db`.
-- The proxy never presents Claude Code's identity to Anthropic: no Claude Code system prompt, user agent, client header or identity header (ADR 0003).
+- Only `litellm` talks to `db`.
+- The chart PNGs in `workspace/` are sent to Anthropic, through the proxy, by the reviewer.
 - No container mounts the repository root, `.env` or the Docker socket.
 
 ## Data model
 
-The application has no schema, state object or persisted output. The stack's Postgres database belongs to LiteLLM, which creates and migrates its schema; no code in this repository reads or writes it. The only data is the parquet file above, which is untouched by code.
+- `AgentState`: the LangGraph message list plus `approved` and `attempts`. It lives in memory for one run; nothing is persisted.
+- Files in `workspace/`: the dataset, and the scripts and PNGs the agent writes. They stay after a run.
+- The stack's Postgres database belongs to LiteLLM, which creates and migrates its schema; no code in this repository reads or writes it.
 
 ## Dependencies
 
-Runtime: Python `>=3.15`, managed with `uv` (`uv sync` to set up, `uv run python src/main.py` to run).
+Runtime: Python, managed with `uv` (`uv sync` to set up). `pyproject.toml` declares `requires-python = ">=3.10"`; the project's `.venv` and the sandbox image use Python 3.15.
 
-The stack needs Docker Engine with Compose v2, the LiteLLM proxy image (`ghcr.io/berriai/litellm`, pinned to `v1.108.18`) and the Postgres image (`postgres:16`, a major-version tag), both set in `compose.yaml`. Changing the LiteLLM tag means running the capability probe of ADR 0007 again first.
+| Declared dependency | Used by |
+|---|---|
+| `langgraph` | `src/main.py` (graph), `src/agents/agentstate.py` |
+| `langchain-core` | agents and tools (messages, `@tool`, model interface) |
+| `langchain-openai` | `src/main.py` (`ChatOpenAI` against the proxy) |
+| `langchain` | not imported directly |
+| `pydantic` | `src/main.py` (`SecretStr`), `src/agents/reviewer.py` (`VisualReview`) |
+| `python-dotenv` | `src/main.py` (`load_dotenv()`) |
+| `docker` | `src/tools/sandbox.py` |
 
-| Declared dependency | Locked version | Used by code today |
-|---|---|---|
-| `python-dotenv` | 1.2.4 | Yes (`load_dotenv()`) |
-| `langchain` | 1.5.2 | No |
-| `langchain-core` | 1.8.4 | No |
-| `langgraph` | 1.2.24 | No |
-| `docker` | 7.2.0 | No |
+Locked versions are in `uv.lock`. Development: `types-docker`. `pytest` is not declared; it is supplied with `uv run --with pytest`.
 
-**Intent** implied by the unused dependencies, with no code behind any of it:
-
-- `langchain` / `langgraph`: an LLM agent built as a graph.
-- `docker`: controlling the `sandbox` container from the host (exec). The container exists; no code uses the library yet.
-
-Gaps between the stated intent and what is installed:
-
-- No library that can read parquet (no `pandas`, `pyarrow`, `polars` or `duckdb`).
-- No plotting library.
-- A proxy exists, but it has no Claude model, and no client library is installed to call it (no `langchain-openai`, `langchain-anthropic` or similar).
-- The sandbox image installs `pandas` but no parquet engine (`pyarrow` or `fastparquet`), so code run in the sandbox cannot read the dataset yet.
+The stack needs Docker Engine with Compose v2 and the images set in `compose.yaml`.
 
 ## Configuration and secrets
 
-- `.env` at the repository root is read by Docker Compose (variable substitution) and by `load_dotenv()` in `src/main.py` (it searches upward from `src/`). It is git-ignored.
-- `env.example` lists the names: `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `UI_USERNAME`, `UI_PASSWORD`, `POSTGRES_PASSWORD`. A `CLAUDE_CODE_OAUTH_TOKEN` would be added only after a "Build with Claude" verdict. It is not named `.env.example` because the project's permission rules deny reading `.env.*`.
-- Each container receives only the variables it is given by name in `compose.yaml`. `sandbox` receives none. Compose refuses to start if any of them is unset.
+- `.env` at the repository root is read by Docker Compose (variable substitution) and by `load_dotenv()` in `src/main.py`. It is git-ignored (ADR 0005).
+- `env.example` lists the names: `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `UI_USERNAME`, `UI_PASSWORD`, `POSTGRES_PASSWORD`, `ANTHROPIC_API_KEY`. It is not named `.env.example` because the project's permission rules deny reading `.env.*`.
+- Each container receives only the variables `compose.yaml` gives it by name; Compose refuses to start if any is unset. `sandbox` receives none.
 - `LITELLM_SALT_KEY` is set once. LiteLLM cannot rotate it in place.
-- Using a subscription token through the proxy is outside what Anthropic's documentation says OAuth is designed for. The user accepted that risk for their own account and their own use (`decisions.md`, ADR 0003). The stack is personal and local: it must not be shared or deployed. There is no API-key fallback.
-- No Python code reads any of these variables yet.
+- The host code reads only `LITELLM_MASTER_KEY`.
 
 ## Tests and checks
 
-- No tests exist. The configured check is `uv run --with pytest pytest || [ $? -eq 5 ]`, which tolerates pytest's "no tests collected" exit code.
-- `pytest` is not a declared dependency; it is supplied at run time by `uv run --with pytest`.
+- Static tests in `tests/` read the repository files (`compose.yaml`, `litellm/config.yaml`, `env.example`, the README) and never touch Docker or `.env`. The configured check is `uv run --with pytest pytest`.
+- The stack suite in `tests/stack/` is skipped unless `STACK_TESTS=1`; a person runs it with Docker and `.env`.
+- There are no tests of `src/`.
 - No lint or type-check configuration is present in `pyproject.toml`.
 
 ## Decision records
@@ -108,9 +112,11 @@ Gaps between the stated intent and what is installed:
 In `docs/adr/`:
 
 - 0001: The sandbox has no network and is controlled through Docker exec
-- 0002: Fixed Compose project name; the sandbox is found by labels
-- 0003: The proxy holds the Claude subscription token, behind a gate that can stop the epic
+- 0002: Fixed Compose project name; the sandbox is found by labels (superseded by 0018)
+- 0003: The proxy holds the Claude subscription token, behind a gate that can stop the epic (superseded by 0017)
 - 0004: LiteLLM gets a Postgres database as a third service
 - 0005: One root .env, an example named env.example, secrets mapped by name
 - 0006: The sandbox runs as the image's user, with no user remapping
-- 0007: The capability gate is a live probe with a direct control request, run before the build
+- 0007: The capability gate is a live probe with a direct control request, run before the build (superseded by 0017)
+- 0017: The proxy calls Anthropic with a pay-as-you-go API key
+- 0018: The sandbox has the fixed container name sandbox

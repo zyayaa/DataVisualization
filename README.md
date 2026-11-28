@@ -10,7 +10,7 @@ LangChain/LangGraph project for data visualization (early scaffold). A Docker Co
 
 The proxy listens on `http://127.0.0.1:4000` (loopback only). The admin UI is at `http://127.0.0.1:4000/ui`; log in with `UI_USERNAME` and `UI_PASSWORD`. API callers send `Authorization: Bearer <LITELLM_MASTER_KEY>`.
 
-`docker compose down` stops the stack. Two checkouts of the repository on one host share one stack, because the project name is fixed (`docs/adr/0002-fixed-compose-project-name-the-sandbox-is-found-by-labels.md`).
+`docker compose down` stops the stack. Two checkouts of the repository on one host share one stack, because the project name is fixed. The sandbox's container name is fixed too, so no other container on the host may be named `sandbox` (`docs/adr/0018-the-sandbox-has-the-fixed-container-name-sandbox.md`).
 
 ## The salt key
 
@@ -22,7 +22,7 @@ The volume `litellm_pgdata` holds the Postgres database of the proxy (keys, sett
 
 ## The sandbox
 
-The sandbox has no network, no secrets and one read-write mount: `workspace/` at `/workspace`. It runs as the image's own user, `sandboxuser`, with no user remapping (`docs/adr/0006-the-sandbox-runs-as-the-images-user-with-no-user-remapping.md`). On Linux, writes to the workspace mount may fail when the owner of `workspace/` has another user id than `sandboxuser`; this is a known limitation, not fixed with `user:`. The host reaches the sandbox only through `docker exec`, finding it by its Compose labels (`docs/adr/0001-the-sandbox-has-no-network-and-is-controlled-through-docker-exec.md`).
+The sandbox has no network, no secrets and one read-write mount: `workspace/` at `/workspace`. It runs as the image's own user, `sandboxuser`, with no user remapping (`docs/adr/0006-the-sandbox-runs-as-the-images-user-with-no-user-remapping.md`). On Linux, writes to the workspace mount may fail when the owner of `workspace/` has another user id than `sandboxuser`; this is a known limitation, not fixed with `user:`. The host reaches the sandbox only through `docker exec`, finding it by its container name, `sandbox` (`docs/adr/0001-the-sandbox-has-no-network-and-is-controlled-through-docker-exec.md`, `docs/adr/0018-the-sandbox-has-the-fixed-container-name-sandbox.md`).
 
 `workspace/*.parquet` is stored with Git LFS; without `git-lfs` the file is a small pointer.
 

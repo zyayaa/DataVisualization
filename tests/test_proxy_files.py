@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 import pytest
 import yaml
 
-DECISIONS = pathlib.Path("docs/epics/001-docker-compose-stack-with-sandbox-and-li/decisions.md")
+DECISIONS = pathlib.Path("docs/epics/archive/001-docker-compose-stack-with-sandbox-and-li/decisions.md")
 BASE_SECRET_NAMES = {
     "LITELLM_MASTER_KEY",
     "LITELLM_SALT_KEY",

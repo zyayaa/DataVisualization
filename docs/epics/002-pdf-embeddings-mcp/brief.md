@@ -81,6 +81,21 @@ source_issue:         # optional inbox issue number
 - Do the Python file-watching libraries offer polling?
   - Answer: Yes. `watchfiles` has `force_polling` ("always use polling instead of file system notifications") and reads `WATCHFILES_FORCE_POLLING`. `watchdog` has `PollingObserver`.
   - Source: https://watchfiles.helpmanual.io/api/watch/ and https://github.com/gorakhargosh/watchdog/blob/master/README.rst, read 2026-11-28
+- Is `pgvector/pgvector:0.8.7-pg16` built like the official `postgres:16` image?
+  - Answer: Yes. It runs PostgreSQL 16.16 on Debian 12 with the official `docker-entrypoint.sh` (which reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_INITDB_ARGS`, `POSTGRES_HOST_AUTH_METHOD`), `PGDATA=/var/lib/postgresql/data` declared as a volume, `/usr/bin/pg_isready`, and the `vector` extension files.
+  - Source: `docker image inspect` of `pgvector/pgvector:0.8.7-pg16` and commands run in it on the user's machine, 2026-11-28
+- Does the `mcp` 2.3.0 Streamable HTTP server bound to `0.0.0.0` accept `Host: 127.0.0.1:8765`?
+  - Answer: Yes, because it then checks no Host header at all. `streamable_http_app` turns on DNS-rebinding protection (allowed hosts `127.0.0.1:*`, `localhost:*`, `[::1]:*`) only when `transport_security` is `None` and `host` is `127.0.0.1`, `localhost` or `::1`. For any other host, the default `TransportSecuritySettings` has the protection off. Passing `transport_security` explicitly turns it on whatever the bind address.
+  - Source: `mcp/server/lowlevel/server.py` (`streamable_http_app`) and `mcp/server/transport_security.py` in the `mcp` 2.3.0 package installed from PyPI, read 2026-11-28
+- Does the `nomic-embed-text` tokenizer produce more than one token per character?
+  - Answer: No, not in the texts measured. For 1,517 characters (the `search_document: ` prefix plus 1,500 random characters), the count was 1,506 tokens for punctuation and for CJK, 939 for digits, about 700 to 820 for accented letters, mixed symbols and maths, and 7 for emoji.
+  - Source: measured with `/api/embed` (`prompt_eval_count`, `truncate: false`) on the user's Ollama at `localhost:11435`, 2026-11-28
+- Do the current `mcp`, `pypdf` and `psycopg` releases install on Python 3.15, and is there a `python:3.15-slim` image with `libpq5`?
+  - Answer: Yes. `mcp` 2.3.0, `pypdf` 7.2.0 and `psycopg` 3.3.9 (with `psycopg[binary]`) installed and imported on CPython 3.15.2. `python:3.15-slim` exists (Python 3.15.2, Debian 13), and `libpq5` 17.12 is available from its apt sources.
+  - Source: `uv pip install` on CPython 3.15.2, and `docker pull` / `apt-cache policy` in `python:3.15-slim` on the user's machine, 2026-11-28
+- With DNS-rebinding protection on, how does `mcp` 2.3.0 treat the `Origin` header?
+  - Answer: A request with no `Origin` passes ("Origin can be absent for same-origin requests"). A request with an `Origin` passes only if it matches `allowed_origins` (exact, or a `scheme://host:*` pattern), otherwise it gets 403 "Invalid Origin header". A wrong `Host` gets 421 "Invalid Host header", checked first. With `allowed_origins` left empty, every request that carries an `Origin` is refused. The SDK's own loopback default sets `allowed_origins` to `http://127.0.0.1:*`, `http://localhost:*`, `http://[::1]:*`.
+  - Source: `mcp/server/transport_security.py` (`_validate_origin`, `validate_request`) and `mcp/server/lowlevel/server.py` in the `mcp` 2.3.0 package installed from PyPI, read 2026-11-28
 
 **Assumptions:** <!-- what Claude assumed after the interview, each with its id (A1, A2, ...), or "none". Tick one to keep it; strike it through and tick it to reject it. An id is never deleted, renumbered or used again. An unticked assumption fails sdlc-lint. -->
 - [x] A1: ~~The watched folder is `workspace/pdfs/`, inside the existing data folder.~~

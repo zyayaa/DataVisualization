@@ -237,7 +237,8 @@ def test_ac1_edge_lock_is_generated_for_this_project_and_root_untouched(repo_roo
     root_deps = {Requirement(str(d)).name.lower() for d in (_toml(repo_root, "pyproject.toml").get("project") or {}).get("dependencies") or []}
     assert root_deps.isdisjoint(SERVICE_DEPENDENCIES), "the root pyproject.toml names a knowledge service dependency"
     root_locked = set(_lock_packages(_toml(repo_root, "uv.lock")))
-    leaked = sorted(root_locked & (SERVICE_DEPENDENCIES | {"psycopg-binary"}))
+    # amended by item 003/01: `langchain[mcp]` brings `mcp` into the root lock
+    leaked = sorted(root_locked & {"psycopg", "pypdf", "psycopg-binary"})
     assert leaked == [], f"the root uv.lock locks {leaked}"
 
 

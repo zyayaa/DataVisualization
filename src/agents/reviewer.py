@@ -28,9 +28,9 @@ class VisualReview(BaseModel):
 
 
 class Reviewer:
-    def __init__(self, llm: BaseChatModel):
+    def __init__(self, llm: BaseChatModel, max_reviews: int = 3):
         self.__llm = llm.with_structured_output(VisualReview)
-        self.__max_reviews = 10
+        self.__max_reviews = max_reviews
         self.__role = (
             "You are a Senior Data Visualization Reviewer (Visual QA). "
             "Rigorously inspect each PNG image below and check:\n"

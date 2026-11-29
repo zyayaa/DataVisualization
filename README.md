@@ -16,10 +16,11 @@ The proxy listens on `http://127.0.0.1:4000` (loopback only). The admin UI is at
 
 Start the stack with `docker compose up -d`, then run the agent from the repository root: `uv run python src/main.py`.
 
-Two variables are optional; the agent reads them from the environment on the host and falls back to a default:
+Three variables are optional; the agent reads them from the environment on the host and falls back to a default:
 
 - `KNOWLEDGE_MCP_URL`, default `http://127.0.0.1:8765/mcp`: the knowledge server the agent loads its `search` and `list` tools from.
 - `LITELLM_BASE_URL`, default `http://localhost:4000/v1`: the proxy the agent sends model calls to.
+- `REVIEWER_MAX_ROUNDS`, default `3`: the most visual reviews the Reviewer runs before it stops. It must be a positive integer, or the agent refuses to start.
 
 `KNOWLEDGE_MCP_URL` is read by the agent on the host. `KNOWLEDGE_EMBEDDINGS_URL` is a different setting, read in the `knowledge` container.
 

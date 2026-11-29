@@ -25,6 +25,14 @@ litellmMasterKey = os.getenv("LITELLM_MASTER_KEY")
 if not litellmMasterKey:
     raise ValueError("Environment variable LITELLM_MASTER_KEY not set")
 
+maxRoundsRaw = os.getenv("REVIEWER_MAX_ROUNDS")
+try:
+    maxRounds = int(maxRoundsRaw) if maxRoundsRaw else 3
+except ValueError:
+    maxRounds = 0
+if maxRounds < 1:
+    raise ValueError(f"Environment variable REVIEWER_MAX_ROUNDS must be a positive integer, got {maxRoundsRaw!r}")
+
 async def main() -> None:
     llm = ChatOpenAI(
             model="haiku",
@@ -36,7 +44,7 @@ async def main() -> None:
     knowledge_tools = await load_knowledge_tools(knowledgeMcpUrl)
 
     developerAgent = Developer(llm, knowledge_tools)
-    reviewerAgent = Reviewer(llm)
+    reviewerAgent = Reviewer(llm, maxRounds)
 
     # ty cannot match a TypedDict to LangGraph's StateLike protocol; pyright and mypy accept it
     graph_builder = StateGraph(AgentState)  # ty: ignore[invalid-argument-type]
@@ -59,8 +67,8 @@ async def main() -> None:
     )
 
     humanMessage = HumanMessage(content=request)
-    # shortcut: fixed limit, a round costs 2 steps per tool call plus 2, so ten rounds stop at about 49 calls each; raise it or tie it to the review cap
-    config = RunnableConfig(recursion_limit=1000)
+    # shortcut: fixed limit, a round costs 2 steps per tool call plus 2, so five rounds of 40 calls fit but a large REVIEWER_MAX_ROUNDS can hit it; tie it to the cap if that matters
+    config = RunnableConfig(recursion_limit=500)
 
     printed = 0
     async for event in graph.astream(

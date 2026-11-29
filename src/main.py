@@ -59,7 +59,8 @@ async def main() -> None:
     )
 
     humanMessage = HumanMessage(content=request)
-    config = RunnableConfig(recursion_limit=100)
+    # shortcut: fixed limit, a round costs 2 steps per tool call plus 2, so ten rounds stop at about 49 calls each; raise it or tie it to the review cap
+    config = RunnableConfig(recursion_limit=1000)
 
     printed = 0
     async for event in graph.astream(

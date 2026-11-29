@@ -56,6 +56,9 @@ source_issue:         # optional inbox issue number
 - What does the model see from a tool that returns a list (`structuredContent` `{"result": [...]}`)?
   - Answer: The adapter keeps `structuredContent` as the artifact, which is not sent to the model, and passes the text content. An `mcp` 2.3.0 `MCPServer` tool returning `list[dict]` also sends each row as a JSON `TextContent`, so the model sees the rows.
   - Source: https://raw.githubusercontent.com/langchain-ai/langchain-mcp-adapters/main/langchain_mcp_adapters/tools.py, read 2026-11-29; a local call of `MCPServer.call_tool` with `mcp` 2.3.0, 2026-11-29
+- With no outer `async with client:` held open, does each call of a `langchain[mcp]` tool open its own MCP session and close it when the call returns (`fastmcp` 4.2.6)?
+  - Answer: Yes. Each tool call "opens the client, runs the MCP call, and releases it". The `Client` counts nested contexts: `_disconnect` "Only stops session when counter reaches 0", which stops the background session task and closes the transport. The next `_connect` finds no session task, starts a new one and negotiates again (`initialize` in legacy mode).
+  - Source: https://docs.langchain.com/oss/python/langchain/mcp/connections.md, read 2026-11-29; `fastmcp/client/client.py` (`_connect`, `_disconnect`, `_stop_session`, `_session_runner`) in the `fastmcp-slim` 4.2.6 wheel from PyPI, read 2026-11-29
 
 **Assumptions:**
 - [x] A1: The developer gets both server tools, `search` and `list`, with the names and arguments the server already has.

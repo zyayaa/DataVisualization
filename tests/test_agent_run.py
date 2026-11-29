@@ -153,7 +153,7 @@ def _closed_loopback_url() -> str:
 
 def _child_env(stub_dir: pathlib.Path, **settings: str) -> dict:
     """The parent's environment without proxies or the agent's settings, plus `settings` and the stub path."""
-    drop = {"LITELLM_MASTER_KEY", "LITELLM_BASE_URL", "KNOWLEDGE_MCP_URL", "STACK_TESTS", "PYTHONPATH"}
+    drop = {"LITELLM_MASTER_KEY", "LITELLM_BASE_URL", "KNOWLEDGE_MCP_URL", "REVIEWER_MAX_ROUNDS", "STACK_TESTS", "PYTHONPATH"}
     env = {k: v for k, v in os.environ.items() if k not in drop and "proxy" not in k.lower()}
     env.update(NO_PROXY="*", no_proxy="*", PYTHONIOENCODING="utf-8", PYTHONPATH=str(stub_dir))
     env.update(settings)
@@ -212,8 +212,9 @@ def _chat_bodies(run) -> list[dict]:
 # ---------------------------------------------------------------- the run
 
 
-def test_ac1_dead_server_warns_once_before_the_first_message_and_ends_after_ten_reviews(run):
-    """AC1: exit 0; one warning line naming the closed URL, before the first message; ends with the Reviewer's line after ten reviews."""
+def test_ac1_dead_server_warns_once_before_the_first_message_and_ends_after_three_reviews(run):
+    """AC1 (003/05 and quick/001): exit 0; one warning line naming the closed URL, before the first message;
+    `REVIEWER_MAX_ROUNDS` unset, so the run ends with the Reviewer's line after the default three reviews."""
     result = run["result"]
     assert result.returncode == 0, f"the child run exited {result.returncode}; stderr tail: {result.stderr[-2000:]}"
     lines = _stdout_lines(run)
@@ -228,14 +229,14 @@ def test_ac1_dead_server_warns_once_before_the_first_message_and_ends_after_ten_
     assert warnings[0] < first_message, "the warning comes after the first printed message"
 
     reviews = [i for i, line in enumerate(lines) if NO_PNG in line]
-    assert len(reviews) == 10, f"{len(reviews)} review messages printed, expected ten"
+    assert len(reviews) == 3, f"{len(reviews)} review messages printed, expected three"
     ends = [i for i, line in enumerate(lines) if line.strip() == END_LINE]
     assert len(ends) == 1, f"{len(ends)} lines read {END_LINE!r}"
     # LangGraph runs the Reviewer's `next` (which prints END_LINE) before the step's values are
-    # streamed, so the only thing after it is the tenth review message, printed with its header.
-    assert reviews[8] < ends[0] < reviews[9], "the Reviewer's last line is not printed with the tenth review"
+    # streamed, so the only thing after it is the third review message, printed with its header.
+    assert reviews[1] < ends[0] < reviews[2], "the Reviewer's last line is not printed with the third review"
     tail = [line for line in lines[ends[0] + 1 :] if line.strip() and not re.fullmatch(r"=+ .* =+", line.strip())]
-    assert tail == [lines[reviews[9]]], f"the output goes on after the tenth review: {tail}"
+    assert tail == [lines[reviews[2]]], f"the output goes on after the third review: {tail}"
 
 
 def test_ac2_every_model_request_reaches_the_base_url_with_the_key_haiku_and_the_three_sandbox_tools(run):

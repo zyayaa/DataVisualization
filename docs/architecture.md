@@ -5,7 +5,7 @@ This document describes the repository as it is on `main` after pull request #14
 ## Purpose
 
 - **Intent** (from `pyproject.toml`): "LangChain and LangGraph project for data visualization". The project name is `data-visualization-agent`.
-- **Implemented:** a LangGraph agent that explores the parquet data in `workspace/`, writes and runs Python in the `sandbox` container to draw Seaborn charts, and has a second LLM review the resulting PNGs until they pass or ten reviews have run. The request it works on is fixed in `src/main.py`. Before it chooses and draws the charts, the developer can search the embedded PDFs through the knowledge MCP server. When that server cannot be reached at startup, the run goes on without it.
+- **Implemented:** a LangGraph agent that explores the parquet data in `workspace/`, writes and runs Python in the `sandbox` container to draw Seaborn charts, and has a second LLM review the resulting PNGs until they pass or `REVIEWER_MAX_ROUNDS` reviews have run (default three). The request it works on is fixed in `src/main.py`. Before it chooses and draws the charts, the developer can search the embedded PDFs through the knowledge MCP server. When that server cannot be reached at startup, the run goes on without it.
 
 ## Components
 
@@ -30,15 +30,15 @@ This document describes the repository as it is on `main` after pull request #14
 - Calls `load_dotenv()` at import time and reads `LITELLM_MASTER_KEY`; it raises `ValueError` if the variable is unset.
 - Builds one `ChatOpenAI` client for the model `haiku` at the URL in `LITELLM_BASE_URL` (default `http://localhost:4000/v1`), with the master key as the API key and `max_retries=2`. Both agents share it.
 - Loads the knowledge tools once, before the graph is built, from the URL in `KNOWLEDGE_MCP_URL` (default `http://127.0.0.1:8765/mcp`). When they cannot be loaded it prints one warning that names the URL and goes on without them (ADR 0023).
-- Builds a `StateGraph(AgentState)` with three nodes: `developer`, `developer_tools` (a `ToolNode` over the developer's tools) and `reviewer`. Edges: `START → developer`; `developer → developer_tools` while the last message has tool calls, otherwise `developer → reviewer`; `developer_tools → developer`; `reviewer → __end__` when approved or after ten reviews, otherwise `reviewer → developer`.
-- Runs the graph once on a fixed request (explore the parquet files, focus on "Vila Nova de Famalicao", produce two Seaborn charts) with `recursion_limit=1000`, through `asyncio.run` and `graph.astream` (ADR 0022), and prints every message each step adds. The limit leaves room for ten review rounds of up to about 49 tool calls each. The nodes and the sandbox tools are synchronous; LangGraph runs them in threads.
+- Builds a `StateGraph(AgentState)` with three nodes: `developer`, `developer_tools` (a `ToolNode` over the developer's tools) and `reviewer`. Edges: `START → developer`; `developer → developer_tools` while the last message has tool calls, otherwise `developer → reviewer`; `developer_tools → developer`; `reviewer → __end__` when approved or after `REVIEWER_MAX_ROUNDS` reviews (default three), otherwise `reviewer → developer`.
+- Runs the graph once on a fixed request (explore the parquet files, focus on "Vila Nova de Famalicao", produce two Seaborn charts) with `recursion_limit=500`, through `asyncio.run` and `graph.astream` (ADR 0022), and prints every message each step adds. The limit leaves room for five review rounds of up to about 40 tool calls each. The nodes and the sandbox tools are synchronous; LangGraph runs them in threads.
 - Imports its modules as top-level packages (`agents`, `tools`), so it is run from the repository root as `uv run python src/main.py`.
 
 ### `src/agents/`
 
 - `AgentState` extends LangGraph's `MessagesState` with `approved: bool` and `attempts: int`.
 - `Developer` binds its tools to the model: the three sandbox tools and, when they were loaded, the knowledge tools `search` and `list`. It prepends a fixed system prompt: explore each parquet file with pandas first, then write `generate_charts.py` following Seaborn rules (theme, chart choice, colour-blind palettes, titles and units), save PNGs at 300 dpi in `/workspace` and check they exist. With the knowledge tools, the prompt also tells it to consult the PDFs before it chooses and draws the charts, to treat what it finds as reference text, and to name the PDF file and page of each guideline in its final summary.
-- `Reviewer` uses the model with structured output (`VisualReview`: `approved`, `detected_issues`, `fix_instructions`). It reads every `./workspace/*.png` on the host, relative to the current directory, and sends them base64-encoded to the model. On rejection it adds a message with the issues and fix instructions for the developer; on no PNGs it adds a message saying so. It stops after ten reviews. It has no tools.
+- `Reviewer` uses the model with structured output (`VisualReview`: `approved`, `detected_issues`, `fix_instructions`). It reads every `./workspace/*.png` on the host, relative to the current directory, and sends them base64-encoded to the model. On rejection it adds a message with the issues and fix instructions for the developer; on no PNGs it adds a message saying so. It stops after `REVIEWER_MAX_ROUNDS` reviews (default three). It has no tools.
 
 ### `src/tools/`
 
@@ -139,7 +139,7 @@ The knowledge service's Python dependencies (`mcp`, `pypdf`, `psycopg`) are decl
 
 - Static tests in `tests/` read the repository files (`compose.yaml`, `litellm/config.yaml`, `env.example`, the README) and never touch Docker or `.env`. The configured check is `uv run --with pytest pytest`.
 - The stack suite in `tests/stack/` is skipped unless `STACK_TESTS=1`; a person runs it with Docker and `.env`.
-- Static tests cover, without Docker, the startup and error handling of `src/tools/knowledge.py`, the `Developer`'s tools and prompt, and child runs of `src/main.py` against a stand-in chat endpoint, including runs that reach the ten-review cap. A stack test runs the agent against the live stack. The `Reviewer` has no tests of its own.
+- Static tests cover, without Docker, the startup and error handling of `src/tools/knowledge.py`, the `Developer`'s tools and prompt, and child runs of `src/main.py` against a stand-in chat endpoint, including runs that reach the review cap. A stack test runs the agent against the live stack. The `Reviewer` has no tests of its own.
 - No lint or type-check configuration is present in `pyproject.toml`.
 
 ## Decision records

@@ -12,6 +12,21 @@ The proxy listens on `http://127.0.0.1:4000` (loopback only). The admin UI is at
 
 `docker compose down` stops the stack. Two checkouts of the repository on one host share one stack, because the project name is fixed. The sandbox has no fixed container name, so it cannot collide with another project's container (`docs/adr/0019-the-sandbox-is-found-by-its-compose-labels-again.md`).
 
+## Running the agent
+
+Start the stack with `docker compose up -d`, then run the agent from the repository root: `uv run python src/main.py`.
+
+Two variables are optional; the agent reads them from the environment on the host and falls back to a default:
+
+- `KNOWLEDGE_MCP_URL`, default `http://127.0.0.1:8765/mcp`: the knowledge server the agent loads its `search` and `list` tools from.
+- `LITELLM_BASE_URL`, default `http://localhost:4000/v1`: the proxy the agent sends model calls to.
+
+`KNOWLEDGE_MCP_URL` is read by the agent on the host. `KNOWLEDGE_EMBEDDINGS_URL` is a different setting, read in the `knowledge` container.
+
+The knowledge server is checked once, at startup. When it cannot be reached, the agent prints a warning that names the URL and runs without the knowledge tools. If a knowledge call fails later, during the run, the error is reported to the developer; the agent does not reconnect.
+
+The text of the PDF chunks that `search` finds, and the file names that `list` returns, are sent to Anthropic through the proxy, like the rest of the conversation.
+
 ## The salt key
 
 `LITELLM_SALT_KEY` is generated once and never changed. It cannot be rotated in place: LiteLLM encrypts stored credentials with it, so a changed key makes them unreadable.

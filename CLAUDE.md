@@ -6,7 +6,7 @@ LangChain/LangGraph project for data visualization (early scaffold). Python, man
 
 - Setup: `uv sync`
 - Test: `uv run --with pytest pytest`. Static tests live in `tests/`. The stack suite in `tests/stack/` is skipped unless `STACK_TESTS=1` and only a person runs it (it needs Docker and `.env`). The exit-5 tolerance in `.sdlc.json` no longer has an effect; only the user can remove it, on the base branch.
-- Run: `uv run python src/main.py`
+- Run: `uv run python src/main.py` (optional env: `KNOWLEDGE_MCP_URL`, default `http://127.0.0.1:8765/mcp`; `LITELLM_BASE_URL`, default `http://localhost:4000/v1`)
 - Stack: copy `env.example` to `.env` and fill it in, then `docker compose up -d` (litellm, db, sandbox, vectordb, knowledge); `docker compose down` stops it (`down -v` deletes the `litellm_pgdata` and `knowledge_pgdata` database volumes).
 - Stack tests (person only): `STACK_TESTS=1 uv run --with pytest pytest tests/stack -v`
 
@@ -21,3 +21,6 @@ LangChain/LangGraph project for data visualization (early scaffold). Python, man
 - `docker compose up -d` does not restart `litellm` when only `litellm/config.yaml` changes; run `docker compose restart litellm` after editing it.
 - Secrets come from `.env` via `python-dotenv`; never commit it.
 - The example file is `env.example` (not `.env.example`) because agents cannot read `.env.*`. `.env` and `.env.*` are git-ignored by the committed `.gitignore`.
+- The knowledge tools are asynchronous, so the graph runs through `astream`, not `stream`.
+- A static test that imports `agents.developer` must replace `docker.from_env` first.
+- `tests/stack/test_agent_knowledge.py` is a full paid agent run (real model, tokens); a person runs it.

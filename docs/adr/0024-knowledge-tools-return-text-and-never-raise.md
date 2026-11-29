@@ -1,7 +1,7 @@
 ---
 id: 0024
 title: Knowledge tools return text and never raise
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

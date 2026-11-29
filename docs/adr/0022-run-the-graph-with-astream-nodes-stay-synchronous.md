@@ -1,7 +1,7 @@
 ---
 id: 0022
 title: Run the graph with astream; nodes stay synchronous
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

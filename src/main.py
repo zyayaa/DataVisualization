@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 from dotenv import load_dotenv
@@ -15,14 +16,16 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.constants import START
 from langgraph.graph import StateGraph
 from agents.agentstate import AgentState
+from tools.knowledge import load_knowledge_tools
 
-litellmUrl = "http://localhost:4000/v1"
+litellmUrl = os.getenv("LITELLM_BASE_URL") or "http://localhost:4000/v1"
+knowledgeMcpUrl = os.getenv("KNOWLEDGE_MCP_URL") or "http://127.0.0.1:8765/mcp"
 litellmMasterKey = os.getenv("LITELLM_MASTER_KEY")
 
 if not litellmMasterKey:
     raise ValueError("Environment variable LITELLM_MASTER_KEY not set")
 
-if __name__ == "__main__":
+async def main() -> None:
     llm = ChatOpenAI(
             model="haiku",
             base_url=litellmUrl,
@@ -30,7 +33,9 @@ if __name__ == "__main__":
             max_retries=2
         )
 
-    developerAgent = Developer(llm)
+    knowledge_tools = await load_knowledge_tools(knowledgeMcpUrl)
+
+    developerAgent = Developer(llm, knowledge_tools)
     reviewerAgent = Reviewer(llm)
 
     # ty cannot match a TypedDict to LangGraph's StateLike protocol; pyright and mypy accept it
@@ -54,12 +59,19 @@ if __name__ == "__main__":
     )
 
     humanMessage = HumanMessage(content=request)
-    config = RunnableConfig(recursion_limit=100)
+    # shortcut: fixed limit, a round costs 2 steps per tool call plus 2, so ten rounds stop at about 49 calls each; raise it or tie it to the review cap
+    config = RunnableConfig(recursion_limit=1000)
 
-    for event in graph.stream(
+    printed = 0
+    async for event in graph.astream(
             AgentState(messages=[humanMessage], approved=False, attempts=0),
             config=config,
             stream_mode="values",
     ):
-        last_message = event["messages"][-1]
-        last_message.pretty_print()
+        for message in event["messages"][printed:]:
+            message.pretty_print()
+        printed = len(event["messages"])
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

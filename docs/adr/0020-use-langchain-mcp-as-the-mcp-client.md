@@ -1,7 +1,7 @@
 ---
 id: 0020
 title: Use langchain[mcp] as the MCP client
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

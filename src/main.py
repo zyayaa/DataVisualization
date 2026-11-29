@@ -48,8 +48,8 @@ if __name__ == "__main__":
 
     request = (
         "Explore all .parquet files in /workspace folder. "
-        "Focus only on \"Vila Nova de Famalicao\" data."
-        "Identify the principal trends and anomalies."
+        "Focus only on \"Vila Nova de Famalicao\" data. "
+        "Identify the principal trends and anomalies. "
         "Generate 2 charts in Seaborn that summarize the most important findings."
     )
 

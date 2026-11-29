@@ -1,7 +1,7 @@
 ---
 id: 0021
 title: The root project requires Python 3.15
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

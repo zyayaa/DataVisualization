@@ -1,7 +1,7 @@
 ---
 id: 0025
 title: Two optional URL settings, commented in env.example
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

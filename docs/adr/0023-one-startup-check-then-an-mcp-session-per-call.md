@@ -1,7 +1,7 @@
 ---
 id: 0023
 title: One startup check, then an MCP session per call
-status: proposed
+status: accepted
 epic: 003
 supersedes:
 ---

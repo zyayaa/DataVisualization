@@ -14,7 +14,9 @@ RUN pip install --no-cache-dir \
     matplotlib \
     scipy \
     pyarrow \
-    tabulate
+    tabulate \
+    squarify \
+    adjustText
 
 # Criar utilizador não-root por segurança
 RUN useradd -m -s /bin/bash sandboxuser

@@ -1,6 +1,6 @@
 # data-visualization-agent
 
-LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs five services: `litellm` (an LLM proxy), `db` (its Postgres database), `sandbox` (a container for code an LLM generates), `vectordb` (a Postgres with pgvector for PDF chunks) and `knowledge` (embeds PDFs and serves them over MCP).
+LangChain/LangGraph project for data visualization (early scaffold). A Docker Compose stack runs five services: `litellm` (an LLM proxy), `db` (its Postgres database), `sandbox` (a container for code an LLM generates), `vectordb` (a Postgres with pgvector for PDF chunks) and `knowledge` (embeds PDFs and serves them over MCP), plus `lens` and its `clickhouse` (agent traces, opened from the LiteLLM dashboard sidebar).
 
 ## Set-up
 

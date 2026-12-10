@@ -63,11 +63,14 @@ async def main() -> None:
         "Explore all .parquet files in /workspace folder. "
         "Focus only on \"Vila Nova de Famalicao\" data. "
         "Identify the principal trends and anomalies. "
-        "Generate 2 charts in Seaborn that summarize the most important findings."
+        "Use Seaborn library to generate the charts of the most important findings. "
+        "Generate one Heatmap for categoric data. "
+        "Generate one Treemap for nested data. "
+        "Generate one Scatterplot with correlation analysis. "
+        "Generate one line chart to temporal evolution. "
     )
 
     humanMessage = HumanMessage(content=request)
-    # shortcut: fixed limit, a round costs 2 steps per tool call plus 2, so five rounds of 40 calls fit but a large REVIEWER_MAX_ROUNDS can hit it; tie it to the cap if that matters
     config = RunnableConfig(recursion_limit=500)
 
     printed = 0

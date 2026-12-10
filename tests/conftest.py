@@ -4,11 +4,16 @@ Locked once written: items 02 and 03 reuse these fixtures unchanged.
 Every fixture reads a committed file. None touches Docker or `.env`.
 """
 
+import os
 import pathlib
 import re
 
 import pytest
 import yaml
+
+# Child runs of src/main.py load .env; set before that so test runs never export traces to Lens.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["OTEL_SDK_DISABLED"] = "true"
 
 # `$$` is Compose's escape for a literal `$`; it is never an interpolation.
 _INTERPOLATION_NAME = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")

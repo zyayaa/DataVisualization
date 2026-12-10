@@ -273,7 +273,7 @@ def test_ac6_pgdata_volume_declared_and_mounted_by_db_only(compose, repo_root):
 
 def test_ac7_only_published_port_is_loopback_4000_on_litellm(compose):
     """AC7 (amended by item 002/03, ADR 0015): across all services the published ports are exactly
-    `127.0.0.1:4000:4000` on `litellm` and `127.0.0.1:8765:8765` on `knowledge`."""
+    `127.0.0.1:4000:4000` on `litellm`, `127.0.0.1:8765:8765` on `knowledge` and `127.0.0.1:4318:4318` on `lens`."""
     published = sorted(
         (name, _normalise_port(entry))
         for name, service in _services(compose).items()
@@ -281,6 +281,7 @@ def test_ac7_only_published_port_is_loopback_4000_on_litellm(compose):
     )
     assert published == [
         ("knowledge", ("127.0.0.1", "8765", "8765")),
+        ("lens", ("127.0.0.1", "4318", "4318")),
         ("litellm", ("127.0.0.1", "4000", "4000")),
     ]
 

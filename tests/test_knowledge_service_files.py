@@ -345,7 +345,7 @@ def test_ac3_edge_epic001_ac11_ac12_hold_for_knowledge(compose):
 
 
 def test_ac4_published_ports_are_loopback_4000_and_8765(compose):
-    """AC4: across all services the published ports are exactly `127.0.0.1:4000:4000` on `litellm` and `127.0.0.1:8765:8765` on `knowledge`."""
+    """AC4: across all services the published ports are exactly `127.0.0.1:4000:4000` on `litellm`, `127.0.0.1:8765:8765` on `knowledge` and `127.0.0.1:4318:4318` on `lens` (the host agent sends traces there)."""
     published = sorted(
         (name, _normalise_port(entry))
         for name, service in _services(compose).items()
@@ -353,6 +353,7 @@ def test_ac4_published_ports_are_loopback_4000_and_8765(compose):
     )
     assert published == [
         ("knowledge", ("127.0.0.1", "8765", "8765")),
+        ("lens", ("127.0.0.1", "4318", "4318")),
         ("litellm", ("127.0.0.1", "4000", "4000")),
     ], f"published ports are {published}"
 

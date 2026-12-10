@@ -7,7 +7,7 @@ LangChain/LangGraph project for data visualization (early scaffold). Python, man
 - Setup: `uv sync`
 - Test: `uv run --with pytest pytest`. Static tests live in `tests/`. The stack suite in `tests/stack/` is skipped unless `STACK_TESTS=1` and only a person runs it (it needs Docker and `.env`). The exit-5 tolerance in `.sdlc.json` no longer has an effect; only the user can remove it, on the base branch.
 - Run: `uv run python src/main.py` (optional env: `KNOWLEDGE_MCP_URL`, default `http://127.0.0.1:8765/mcp`; `LITELLM_BASE_URL`, default `http://localhost:4000/v1`; `REVIEWER_MAX_ROUNDS`, default 3)
-- Stack: copy `env.example` to `.env` and fill it in, then `docker compose up -d` (litellm, db, sandbox, vectordb, knowledge); `docker compose down` stops it (`down -v` deletes the `litellm_pgdata` and `knowledge_pgdata` database volumes).
+- Stack: copy `env.example` to `.env` and fill it in, then `docker compose up -d` (litellm, db, sandbox, vectordb, knowledge, lens, clickhouse); `docker compose down` stops it (`down -v` deletes the `litellm_pgdata`, `knowledge_pgdata` and `lens_clickhouse_data` volumes, so all stored traces too).
 - Stack tests (person only): `STACK_TESTS=1 uv run --with pytest pytest tests/stack -v`
 
 ## Traps

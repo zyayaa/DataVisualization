@@ -4,7 +4,13 @@ import os
 from dotenv import load_dotenv
 load_dotenv()
 
+import sys
+
 from langchain_openai import ChatOpenAI
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from pydantic import SecretStr
 
 from agents.developer import Developer
@@ -33,6 +39,20 @@ except ValueError:
 if maxRounds < 1:
     raise ValueError(f"Environment variable REVIEWER_MAX_ROUNDS must be a positive integer, got {maxRoundsRaw!r}")
 
+AGENT_NAME = "data-visualization-agent"
+
+# Traces go to Lens only when an OTLP endpoint is configured; LangSmith's OTel mode reuses this provider.
+if os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
+    tracerProvider = TracerProvider()
+    tracerProvider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(tracerProvider)
+tracer = trace.get_tracer(AGENT_NAME)
+
+# The root agent span covers the whole run, including loading the knowledge tools.
+@tracer.start_as_current_span(
+    f"invoke_agent {AGENT_NAME}",
+    attributes={"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_NAME},
+)
 async def main() -> None:
     llm = ChatOpenAI(
             model="haiku",
@@ -59,7 +79,8 @@ async def main() -> None:
 
     graph = graph_builder.compile()
 
-    request = (
+    # An optional command-line request replaces the default one (used for short runs).
+    request = " ".join(sys.argv[1:]) or (
         "Explore all .parquet files in /workspace folder. "
         "Focus only on \"Vila Nova de Famalicao\" data. "
         "Identify the principal trends and anomalies. "
